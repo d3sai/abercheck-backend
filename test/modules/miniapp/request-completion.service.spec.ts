@@ -435,6 +435,22 @@ describe('RequestCompletionService', () => {
       expect(cards.claimCompletion).not.toHaveBeenCalled();
     });
 
+    it('should complete a request whose number finance moved to a part', async () => {
+      view('our_fop', { orders: [orderRow('0000-077282(1)', '9413.45')] });
+      orders.create.mockResolvedValue(order(10, '0000-077282'));
+
+      await service.complete(manager, 'req1', {
+        ...body([]),
+        orders: [{ orderNumber: '0000-077282(1)', amount: '9413.45', exchangeRate: '45.5' }],
+      });
+
+      expect(orders.findWithBalance).toHaveBeenCalledWith('0000-077282(1)');
+      expect(callArg(orders.create, 1)).toMatchObject({
+        orderNumber: '0000-077282(1)',
+        amountDue: '9413.45',
+      });
+    });
+
     it('should add a part to an existing number when the manager agreed', async () => {
       view('our_fop', one);
       existing();

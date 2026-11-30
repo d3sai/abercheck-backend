@@ -26,7 +26,11 @@ import { EXCHANGE_RATE_PATTERN } from '../orders/dto/create-order.dto';
 import type { CashPlan } from '../telegram/order-draft/cash.parser';
 import type { ForeignPlan } from '../telegram/order-draft/foreign.parser';
 import type { KitPlan } from '../telegram/order-draft/kit.parser';
-import { parseExchangeRate, parseOrderNumber } from '../telegram/order-draft/order-draft.parsers';
+import {
+  parseExchangeRate,
+  parseOrderNumber,
+  parsePartNumber,
+} from '../telegram/order-draft/order-draft.parsers';
 
 // Mirror finance-backend internal-requests.dto.ts
 const MAX_ORDERS = 20;
@@ -400,7 +404,7 @@ export function toOrderOverrides(
   const overrides = new Map<string, { amount: string; exchangeRate: string }>();
   if (rows == null) return overrides;
   for (const row of rows) {
-    const number = parseOrderNumber(row.orderNumber);
+    const number = parsePartNumber(row.orderNumber);
     if (!number.ok) throw invalid(number.error);
     if (!requestNumbers.includes(number.value)) {
       throw invalid(`Номер ${number.value} не належить цьому запиту.`);

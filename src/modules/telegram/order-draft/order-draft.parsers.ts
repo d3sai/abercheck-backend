@@ -1,7 +1,7 @@
 import { MONEY_PATTERN, MONEY_UNIT_SRC, USD_UNIT_SRC } from '../../../common/money';
 import { Currency } from '../../../generated/prisma/client';
 import { EXCHANGE_RATE_PATTERN } from '../../orders/dto/create-order.dto';
-import { normalizeOrderNumber } from '../../orders/order-number';
+import { normalizeOrderNumber, normalizePartNumber } from '../../orders/order-number';
 
 export type ParseResult = { ok: true; value: string } | { ok: false; error: string };
 
@@ -16,6 +16,12 @@ export function parseOrderNumber(input: string): ParseResult {
   return /^\d{3}-\d{6}$/.test(value)
     ? fail(`Бракує цифри. Може, 0${value}?`)
     : fail('Номер має бути у форматі 0000-066717.');
+}
+
+/** A number of a finance request, which may carry a part: 0000-077282(1). */
+export function parsePartNumber(input: string): ParseResult {
+  const value = normalizePartNumber(input);
+  return /^\d{4}-\d{6}\(\d+\)$/.test(value) ? ok(value) : parseOrderNumber(input);
 }
 
 function parseDecimal(input: string, suffix: RegExp): string | null {
