@@ -243,8 +243,7 @@ export function toCreateInput(dto: CreateMiniappRequestDto, now = new Date()): C
   const common = {
     kind: dto.kind,
     comment: text(dto.comment),
-    // official documents are a choice only for «Наш ФОП»; the other kinds go without them
-    officialDocs: dto.kind === 'our_fop' ? dto.officialDocs : false,
+    officialDocs: dto.officialDocs,
     // optional for every kind: «з урахуванням %» is answered yes, no or left out
     withPercent: dto.withPercent ?? null,
   };

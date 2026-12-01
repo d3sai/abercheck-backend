@@ -111,9 +111,10 @@ describe('groupCard', () => {
     expect(flat(minus)).toHaveLength(3);
   });
 
-  it('shows official documents only on «Наш ФОП» cards', () => {
+  it('shows official documents on every kind of card', () => {
     expect(groupCard(view(), null).html).toContain('Офіційні документи: так');
-    expect(groupCard(view({ kind: 'card' }), null).html).not.toContain('Офіційні документи');
+    expect(groupCard(view({ kind: 'minus' }), null).html).toContain('Офіційні документи: так');
+    expect(groupCard(view({ officialDocs: null }), null).html).not.toContain('Офіційні документи');
   });
 
   it.each([

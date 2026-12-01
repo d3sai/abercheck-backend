@@ -174,7 +174,7 @@ describe('MiniappController', () => {
         sheetUrl: 'https://s/1',
         withPercent: true,
         comment: null,
-        officialDocs: false,
+        officialDocs: true,
         payments: [{ payerName: null, account: null, amount: '1500.50', paidAt: null }],
       });
     });
@@ -209,7 +209,7 @@ describe('MiniappController', () => {
     });
 
     it.each(['foreign_fop', 'card'] as RequestKind[])(
-      'should send %s without official documents whatever the form says',
+      'should send %s with the official documents the form says',
       async (kind) => {
         await create({
           kind,
@@ -220,7 +220,7 @@ describe('MiniappController', () => {
 
         expect(requests.create).toHaveBeenCalledWith(
           manager,
-          expect.objectContaining({ kind, officialDocs: false }),
+          expect.objectContaining({ kind, officialDocs: true }),
         );
       },
     );

@@ -121,7 +121,7 @@ function body(
   if (view.exchangeRate) lines.push(`Курс: ${rate(view.exchangeRate)}`);
   if (view.clientLabel) lines.push(`Клієнт: ${escapeHtml(view.clientLabel)}`);
   if (view.sheetUrl) lines.push(`Таблиця: ${escapeHtml(view.sheetUrl)}`);
-  if (view.kind === 'our_fop' && view.officialDocs !== null) {
+  if (view.officialDocs !== null) {
     lines.push(`Офіційні документи: ${view.officialDocs ? 'так' : 'ні'}`);
   }
   if (view.withPercent !== null) {
