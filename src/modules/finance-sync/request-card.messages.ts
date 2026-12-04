@@ -307,10 +307,12 @@ export function managerCard(view: FinanceRequestView, opts: ManagerCardOptions =
         : completed.paidAt
           ? []
           : [webApp('💰 Оплачено', miniAppUrl, 'paid', view.id)];
+    const times = miniAppUrl ? [[webApp('🕒 Дата й час оплат', miniAppUrl, 'times', view.id)]] : [];
     return {
       html: lines.join('\n'),
       buttons: [
         [...paid, attachButton(view.id)],
+        ...times,
         ...completed.orderNumbers.map((number) => [cancelOrderButton(number)]),
       ],
     };

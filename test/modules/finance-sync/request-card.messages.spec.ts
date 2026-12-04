@@ -332,6 +332,9 @@ describe('managerCard with the Mini App', () => {
   const miniAppUrl = 'https://cab.example.ua/tg/request';
   const accepted = () => view({ status: 'accepted', responderName: 'Фін', fopLabel: 'А' });
   const all = (reply: { buttons?: unknown[][] }) => rows(reply);
+  const TIMES = [
+    { text: '🕒 Дата й час оплат', web_app: { url: `${miniAppUrl}?mode=times&id=${ID}` } },
+  ];
 
   it('pending: only «Скасувати запит», no editing', () => {
     const reply = managerCard(view(), { miniAppUrl });
@@ -371,6 +374,7 @@ describe('managerCard with the Mini App', () => {
 
     expect(all(reply)).toEqual([
       [{ text: '💰 Оплачено', web_app: { url: `${miniAppUrl}?mode=paid&id=${ID}` } }, ATTACH],
+      TIMES,
       CANCEL('0000-1'),
       CANCEL('0000-2'),
     ]);
@@ -388,7 +392,7 @@ describe('managerCard with the Mini App', () => {
       },
     });
 
-    expect(all(reply)).toEqual([[ATTACH], CANCEL('0000-1')]);
+    expect(all(reply)).toEqual([[ATTACH], TIMES, CANCEL('0000-1')]);
     expect(reply.html).toContain('✅ Оплачено 04.11.2026 14:30');
   });
 
@@ -400,6 +404,7 @@ describe('managerCard with the Mini App', () => {
 
     expect(all(reply)).toEqual([
       [{ text: '💰 Оплачено', web_app: { url: `${miniAppUrl}?mode=paid&id=${ID}` } }, ATTACH],
+      TIMES,
       CANCEL('0000-1'),
     ]);
     expect(reply.html).not.toContain('закрито');
@@ -418,6 +423,7 @@ describe('managerCard with the Mini App', () => {
 
     expect(all(reply)).toEqual([
       [{ text: '➕ Додати оплату', web_app: { url: `${miniAppUrl}?mode=paid&id=${ID}` } }, ATTACH],
+      TIMES,
       CANCEL('0000-1'),
     ]);
     expect(reply.html.split('\n').at(-1)).toBe(
@@ -436,7 +442,7 @@ describe('managerCard with the Mini App', () => {
       },
     });
 
-    expect(all(reply)).toEqual([[ATTACH], CANCEL('0000-1')]);
+    expect(all(reply)).toEqual([[ATTACH], TIMES, CANCEL('0000-1')]);
     expect(reply.html).toContain('✅ Оплачено повністю: 200 000 грн');
   });
 
@@ -456,7 +462,7 @@ describe('managerCard with the Mini App', () => {
       },
     });
 
-    expect(all(reply)).toEqual([[ATTACH], CANCEL('0000-1')]);
+    expect(all(reply)).toEqual([[ATTACH], TIMES, CANCEL('0000-1')]);
     expect(reply.html.split('\n').at(-1)).toBe('✅ Оплачено 04.11.2026 14:30');
   });
 
@@ -475,7 +481,7 @@ describe('managerCard with the Mini App', () => {
       completed: { orderNumbers: [], paidAt: new Date('2026-11-04T12:30:00.000Z') },
     });
 
-    expect(all(reply)).toEqual([[ATTACH]]);
+    expect(all(reply)).toEqual([[ATTACH], TIMES]);
   });
 
   it('cancelled: no buttons', () => {

@@ -7,6 +7,7 @@ import {
   type FinanceRequestCard,
   type Manager,
   type Order,
+  type OrderRequisite,
   OrderType,
   Prisma,
 } from '../../generated/prisma/client';
@@ -20,6 +21,7 @@ import {
 } from '../finance-sync/finance.types';
 import {
   paymentReportMessage,
+  paymentTimesMessage,
   type ReportedPayment,
   UNNAMED_PAYER,
 } from '../finance-sync/payment-report';
@@ -48,6 +50,7 @@ import {
   fromStored,
   type PaidMiniappRequestDto,
   type Payment,
+  type PaymentTimesMiniappDto,
   toOrderOverrides,
   toPaidAt,
   toPayments,
@@ -358,6 +361,74 @@ export class RequestCompletionService {
       }),
     );
     return { paid: paid.toFixed(2), due: due.toFixed(2) };
+  }
+
+  /**
+   * «🕒 Дата й час оплат»: the manager corrects when the payments of a completed request were made.
+   * The orders keep their own date; finance learns of the change in «Оплати».
+   */
+  async editPaymentTimes(
+    manager: Manager,
+    requestId: string,
+    body: PaymentTimesMiniappDto,
+  ): Promise<{ changed: number }> {
+    const card = await this.cards.byRequestId(requestId);
+    if (card?.managerId !== manager.id) throw notFound();
+    if (!card.completedAt) {
+      throw apiError(HttpStatus.CONFLICT, 'not-completed', 'Запит ще не оформлено');
+    }
+    const own = new Map(
+      (await this.requisites.forOrders(card.orderIds)).map((requisite) => [
+        requisite.id,
+        requisite,
+      ]),
+    );
+    const changes = body.payments.flatMap((row) => {
+      const requisite = own.get(row.id);
+      if (!requisite) {
+        throw apiError(
+          HttpStatus.BAD_REQUEST,
+          'invalid-request',
+          'Платіж не належить цьому запиту.',
+        );
+      }
+      const paidAt = toPaidAt(row);
+      return requisite.paidAt?.getTime() === paidAt.getTime() ? [] : [{ requisite, paidAt }];
+    });
+    if (changes.length === 0) {
+      throw apiError(HttpStatus.BAD_REQUEST, 'invalid-request', 'Ви нічого не змінили.');
+    }
+    await this.requisites.setPaidAt(
+      changes.map(({ requisite, paidAt }) => ({ id: requisite.id, paidAt })),
+    );
+
+    // the payments are stored: the report may not fail the answer
+    await this.safely(requestId, 'payment times report', async () => {
+      const first = await this.orders.findById(card.orderIds[0]!);
+      const report = paymentTimesMessage({
+        orderNumbers: await this.orders.numbersByIds(card.orderIds),
+        clientName: first?.clientName ?? '',
+        managerName: manager.name,
+        changes: changes.map(({ requisite, paidAt }) => ({
+          payerName: requisite.payerName,
+          amount: requisite.amount,
+          before: requisite.paidAt,
+          after: paidAt,
+        })),
+      });
+      const replyTo = first?.adminMessageId ?? null;
+      await this.sender.sendToTopic(
+        'payments',
+        report,
+        undefined,
+        replyTo === null ? {} : { replyTo },
+      );
+    });
+    return { changed: changes.length };
+  }
+
+  recorded(orderIds: number[]): Promise<OrderRequisite[]> {
+    return this.requisites.forOrders(orderIds);
   }
 
   /** What the payments of a request's orders add up to against what the orders are due. */

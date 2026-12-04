@@ -41,6 +41,7 @@ import {
   CreateMiniappRequestDto,
   EditMiniappRequestDto,
   PaidMiniappRequestDto,
+  PaymentTimesMiniappDto,
   toCreateInput,
   toEditBody,
   toOrderPlan,
@@ -65,7 +66,21 @@ interface RequestResponse {
   }[];
   /** A completed our_fop or foreign_fop: what its payments add up to against the orders' sum. */
   progress: { paid: string; due: string } | null;
+  /** The payments of the completed orders, for «🕒 Дата й час оплат». */
+  recorded: {
+    id: number;
+    payerName: string;
+    amount: string;
+    date: string | null;
+    time: string | null;
+  }[];
 }
+
+const kyivDateAndTime = (paidAt: Date | null): { date: string | null; time: string | null } => {
+  if (paidAt === null) return { date: null, time: null };
+  const { hour, minute } = kyivParts(paidAt);
+  return { date: kyivDate(paidAt), time: `${hour}:${minute}` };
+};
 
 const CREATE_STATUS = {
   'not-created': HttpStatus.UNPROCESSABLE_ENTITY,
@@ -200,6 +215,16 @@ export class MiniappController {
     return this.completion.addPayments(manager, id, dto);
   }
 
+  @Post('requests/:id/payment-times')
+  @HttpCode(HttpStatus.OK)
+  paymentTimes(
+    @MiniappManager() manager: Manager,
+    @Param('id') id: string,
+    @Body() dto: PaymentTimesMiniappDto,
+  ): Promise<{ changed: number }> {
+    return this.completion.editPaymentTimes(manager, id, dto);
+  }
+
   /** Files for the request's first order; the cabinet's type and size rules, errors in its shape. */
   @Post('requests/:id/files')
   @UseFilters(DomainErrorFilter)
@@ -235,18 +260,21 @@ export class MiniappController {
       // a card completed before closing was tracked has no closedAt: only our_fop and foreign_fop stay open
       closed:
         card.closedAt != null || (card.completedAt != null && !paysAfterConfirm(request.kind)),
-      payments: storedPayments(card.payments).map((payment) => {
-        const base = {
-          payerName: payment.payerName,
-          account: payment.account,
-          amount: payment.amount,
-        };
-        if (payment.paidAt === null) return { ...base, date: null, time: null };
-        const paidAt = new Date(payment.paidAt);
-        const { hour, minute } = kyivParts(paidAt);
-        return { ...base, date: kyivDate(paidAt), time: `${hour}:${minute}` };
-      }),
+      payments: storedPayments(card.payments).map((payment) => ({
+        payerName: payment.payerName,
+        account: payment.account,
+        amount: payment.amount,
+        ...kyivDateAndTime(payment.paidAt === null ? null : new Date(payment.paidAt)),
+      })),
       progress: progress && { paid: progress.paid.toFixed(2), due: progress.due.toFixed(2) },
+      recorded: card.completedAt
+        ? (await this.completion.recorded(card.orderIds)).map((requisite) => ({
+            id: requisite.id,
+            payerName: requisite.payerName,
+            amount: requisite.amount.toFixed(2),
+            ...kyivDateAndTime(requisite.paidAt),
+          }))
+        : [],
     };
   }
 }

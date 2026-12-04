@@ -62,6 +62,21 @@ export class RequisitesService {
     };
   }
 
+  forOrders(orderIds: number[]): Promise<OrderRequisite[]> {
+    return this.prisma.orderRequisite.findMany({
+      where: { orderId: { in: orderIds } },
+      orderBy: [{ paidAt: 'asc' }, { id: 'asc' }],
+    });
+  }
+
+  async setPaidAt(changes: { id: number; paidAt: Date }[]): Promise<void> {
+    await this.prisma.$transaction(
+      changes.map(({ id, paidAt }) =>
+        this.prisma.orderRequisite.update({ where: { id }, data: { paidAt } }),
+      ),
+    );
+  }
+
   list(orderId: number): Promise<OrderRequisite[]> {
     return this.prisma.orderRequisite.findMany({
       where: { orderId },

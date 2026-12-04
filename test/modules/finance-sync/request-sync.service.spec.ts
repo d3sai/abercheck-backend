@@ -222,6 +222,7 @@ describe('RequestSyncService', () => {
       expect(html).toContain('✅ Оформлено: № 0000-1, 0000-2 (2 замовлення)');
       expect(buttons).toEqual([
         [{ text: '📎 Прикріпити файли', callback_data: 'ma:req1' }],
+        [{ text: '🕒 Дата й час оплат', web_app: { url: `${URL_}?mode=times&id=req1` } }],
         [{ text: '🗑 Скасувати № 0000-1', callback_data: 'del:0000-1' }],
         [{ text: '🗑 Скасувати № 0000-2', callback_data: 'del:0000-2' }],
       ]);
@@ -242,7 +243,12 @@ describe('RequestSyncService', () => {
         edit()[3]!
           .flat()
           .map((b) => b.text),
-      ).toEqual(['💰 Оплачено', '📎 Прикріпити файли', '🗑 Скасувати № 0000-1']);
+      ).toEqual([
+        '💰 Оплачено',
+        '📎 Прикріпити файли',
+        '🕒 Дата й час оплат',
+        '🗑 Скасувати № 0000-1',
+      ]);
     });
 
     it('should show a completed request whose orders were deleted as cancelled, with no buttons', async () => {
@@ -279,7 +285,12 @@ describe('RequestSyncService', () => {
         edit()[3]!
           .flat()
           .map((b) => b.text),
-      ).toEqual(['➕ Додати оплату', '📎 Прикріпити файли', '🗑 Скасувати № 0000-1']);
+      ).toEqual([
+        '➕ Додати оплату',
+        '📎 Прикріпити файли',
+        '🕒 Дата й час оплат',
+        '🗑 Скасувати № 0000-1',
+      ]);
     });
 
     it('should draw a closed our_fop without payments the old way', async () => {

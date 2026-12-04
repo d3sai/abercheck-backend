@@ -5,6 +5,7 @@ import {
   IsArray,
   IsBoolean,
   IsIn,
+  IsInt,
   IsOptional,
   IsString,
   MaxLength,
@@ -133,7 +134,7 @@ export class PaymentRowDto {
   @MaxLength(32)
   amount!: string;
 
-  /** Left out when a request is created; the completion form requires it. */
+  /** Required, as is the time: finance checks the payments by them. */
   @IsOptional()
   @IsString()
   @MaxLength(10)
@@ -210,6 +211,29 @@ export class PaidMiniappRequestDto {
   time?: string;
 }
 
+export class PaymentTimeDto {
+  @IsInt()
+  id!: number;
+
+  @IsString()
+  @MaxLength(10)
+  date!: string;
+
+  @IsString()
+  @MaxLength(5)
+  time!: string;
+}
+
+/** «🕒 Дата й час оплат»: the corrected date and time of the payments of a completed request. */
+export class PaymentTimesMiniappDto {
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(100)
+  @ValidateNested({ each: true })
+  @Type(() => PaymentTimeDto)
+  payments!: PaymentTimeDto[];
+}
+
 const invalid = (message: string): ApiError =>
   new ApiError(HttpStatus.BAD_REQUEST, 'invalid-request', message);
 
@@ -276,14 +300,14 @@ export function toCreateInput(dto: CreateMiniappRequestDto, now = new Date()): C
     return {
       ...common,
       orders,
-      payments: storable(toPayments(dto.kind, dto.payments ?? [], now, false)),
+      payments: storable(toPayments(dto.kind, dto.payments ?? [], now)),
     };
   }
 
   const clientLabel = text(dto.clientLabel);
   if (!clientLabel) throw invalid('Вкажіть клієнта.');
   const sum = money(dto.sum);
-  const payments = toPayments('minus', dto.payments ?? [], now, false);
+  const payments = toPayments('minus', dto.payments ?? [], now);
   if (payments.length > 1) throw invalid('Для цього запиту потрібна одна дата оплати.');
   if (!new Prisma.Decimal(payments[0]!.amount).equals(sum)) {
     throw invalid('Сума платежу має дорівнювати сумі мінусу.');
@@ -353,29 +377,23 @@ const notInFuture = (paid: Date, now: Date): Date => {
 };
 
 /**
- * The date is required, the time is not (the day then starts at Kyiv midnight); a new request carries
- * none (`dated` false): it is asked when the manager accepts. A new minus takes one row; our_fop and
+ * The date and the time are required. A new minus takes one row; our_fop and
  * foreign_fop may take none, as the client may not have paid yet. Never in the future.
  */
-export function toPayments(
-  kind: RequestKind,
-  rows: PaymentRowDto[],
-  now = new Date(),
-  dated = true,
-): Payment[] {
+export function toPayments(kind: RequestKind, rows: PaymentRowDto[], now = new Date()): Payment[] {
   const least = paysAfterConfirm(kind) ? 0 : 1;
   if (rows.length < least || rows.length > MAX_PAYMENTS) {
     throw invalid(`Додайте від ${least} до ${MAX_PAYMENTS} платежів.`);
   }
   return rows.map((row) => {
-    // the date is asked after the financier accepts, in the completion form
-    const date = dated ? text(row.date) : null;
-    if (dated && date === null) throw invalid('Вкажіть дату оплати.');
+    const date = text(row.date);
+    if (date === null) throw invalid('Вкажіть дату оплати.');
+    if (text(row.time) === null) throw invalid('Вкажіть час оплати.');
     return {
       payerName: text(row.payerName),
       account: text(row.account),
       amount: money(row.amount),
-      paidAt: date === null ? null : notInFuture(paidAt(date, text(row.time)), now),
+      paidAt: notInFuture(paidAt(date, text(row.time)), now),
     };
   });
 }
@@ -420,9 +438,11 @@ export function toOrderOverrides(
   return overrides;
 }
 
-/** The day and time the client paid, Kyiv time; the time is optional. */
+/** The day and time the client paid, Kyiv time; both are required. */
 export function toPaidAt(dto: PaidMiniappRequestDto, now = new Date()): Date {
-  return notInFuture(paidAt(dto.date, text(dto.time)), now);
+  const time = text(dto.time);
+  if (time === null) throw invalid('Вкажіть час оплати.');
+  return notInFuture(paidAt(dto.date, time), now);
 }
 
 export class MiniappKitItemDto {

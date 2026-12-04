@@ -1,5 +1,6 @@
 import { HttpStatus, Logger } from '@nestjs/common';
 import { ApiError } from '../../../src/common/api-error';
+import { kyivDateTime } from '../../../src/common/kyiv-time';
 import {
   Currency,
   type FinanceRequestCard,
@@ -54,6 +55,8 @@ describe('MiniappController', () => {
     markPaid: jest.fn(),
     addPayments: jest.fn(),
     progress: jest.fn(),
+    recorded: jest.fn(),
+    editPaymentTimes: jest.fn(),
   };
   const directOrders = {};
   const pendingOrders = { submit: jest.fn() };
@@ -72,6 +75,7 @@ describe('MiniappController', () => {
     cards.byRequestId.mockResolvedValue(card);
     finance.get.mockResolvedValue({ request: view });
     finance.edit.mockResolvedValue(view);
+    completion.recorded.mockResolvedValue([]);
   });
 
   afterEach(() => jest.resetAllMocks());
@@ -88,8 +92,7 @@ describe('MiniappController', () => {
       payerName: 'Петренко Іван',
       account: null,
       amount: '4972.00',
-      // the date is asked after the financier accepts
-      paidAt: null,
+      paidAt: kyivDateTime(2026, 11, 4, 10, 15).toISOString(),
     };
     // a payment row goes with card and minus; our_fop and foreign_fop pay after confirming
     const base = { officialDocs: true, payments: [paid] };
@@ -175,24 +178,27 @@ describe('MiniappController', () => {
         withPercent: true,
         comment: null,
         officialDocs: true,
-        payments: [{ payerName: null, account: null, amount: '1500.50', paidAt: null }],
+        payments: [
+          {
+            payerName: null,
+            account: null,
+            amount: '1500.50',
+            paidAt: kyivDateTime(2026, 11, 4, 9, 5).toISOString(),
+          },
+        ],
       });
     });
 
-    it('should send a request without a date: it is asked after the financier accepts', async () => {
-      await create({
-        kind: 'minus',
-        sum: '100',
-        clientLabel: 'Іван',
-        payments: [{ amount: '100' }],
-      });
-
-      expect(requests.create).toHaveBeenCalledWith(
-        manager,
-        expect.objectContaining({
-          payments: [{ payerName: null, account: null, amount: '100.00', paidAt: null }],
-        }),
+    it.each([
+      ['no date', { amount: '100', time: '09:05' }, 'Вкажіть дату оплати.'],
+      ['no time', { amount: '100', date: '2026-11-04' }, 'Вкажіть час оплати.'],
+    ])('should refuse a payment with %s', async (_, payment, message) => {
+      const error = await failure(
+        create({ kind: 'minus', sum: '100', clientLabel: 'Іван', payments: [payment] }),
       );
+
+      expect(error).toMatchObject({ status: 400, message });
+      expect(requests.create).not.toHaveBeenCalled();
     });
 
     it('should treat null optional fields as absent on create', async () => {
@@ -399,6 +405,7 @@ describe('MiniappController', () => {
         closed: false,
         payments: [],
         progress: null,
+        recorded: [],
       });
       expect(finance.get).toHaveBeenCalledWith('req1');
       expect(completion.progress).not.toHaveBeenCalled();
@@ -786,6 +793,34 @@ describe('MiniappController', () => {
     });
   });
 
+  describe('recorded payments', () => {
+    it('should give the payments of the completed orders with their ids and Kyiv date and time', async () => {
+      cards.byRequestId.mockResolvedValue({ ...card, completedAt: new Date(), orderIds: [10, 11] });
+      completion.recorded.mockResolvedValue([
+        {
+          id: 7,
+          payerName: 'Іван',
+          amount: new Prisma.Decimal('700'),
+          paidAt: new Date('2026-11-04T08:15:00.000Z'),
+        },
+        { id: 8, payerName: 'Не вказано', amount: new Prisma.Decimal('5.5'), paidAt: null },
+      ]);
+
+      const answer = await controller.get(manager, 'req1');
+
+      expect(completion.recorded).toHaveBeenCalledWith([10, 11]);
+      expect(answer.recorded).toEqual([
+        { id: 7, payerName: 'Іван', amount: '700.00', date: '2026-11-04', time: '10:15' },
+        { id: 8, payerName: 'Не вказано', amount: '5.50', date: null, time: null },
+      ]);
+    });
+
+    it('should give none before the completion', async () => {
+      await expect(controller.get(manager, 'req1')).resolves.toMatchObject({ recorded: [] });
+      expect(completion.recorded).not.toHaveBeenCalled();
+    });
+  });
+
   describe('completed flag', () => {
     it('should report completed once the card has a completedAt', async () => {
       cards.byRequestId.mockResolvedValue({ ...card, completedAt: new Date() });
@@ -814,6 +849,7 @@ describe('MiniappController', () => {
         closed: false,
         payments: [],
         progress: null,
+        recorded: [],
       });
     });
 

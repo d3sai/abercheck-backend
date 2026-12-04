@@ -85,6 +85,12 @@ const order = (id: number, orderNumber: string, patch: Record<string, unknown> =
 
 /** The only button a completed card keeps while nothing is left to confirm. */
 const ATTACH = [{ text: '📎 Прикріпити файли', callback_data: 'ma:req1' }];
+const TIMES = [
+  {
+    text: '🕒 Дата й час оплат',
+    web_app: { url: 'https://cab.example.ua/tg/request?mode=times&id=req1' },
+  },
+];
 const CANCEL = (number: string) => [
   { text: `🗑 Скасувати № ${number}`, callback_data: `del:${number}` },
 ];
@@ -130,7 +136,13 @@ describe('RequestCompletionService', () => {
     fillPaidAt: jest.fn(),
     findById: jest.fn(),
   };
-  const requisites = { addMany: jest.fn(), fillPaidAt: jest.fn(), progress: jest.fn() };
+  const requisites = {
+    addMany: jest.fn(),
+    fillPaidAt: jest.fn(),
+    progress: jest.fn(),
+    forOrders: jest.fn(),
+    setPaidAt: jest.fn(),
+  };
   const sender = {
     miniAppUrl: undefined as string | undefined,
     sendToAdmins: jest.fn(),
@@ -187,7 +199,7 @@ describe('RequestCompletionService', () => {
       const result = await service.complete(
         manager,
         'req1',
-        body([{ amount: '1000', date: '2026-11-04' }]),
+        body([{ amount: '1000', date: '2026-11-04', time: '00:00' }]),
       );
 
       expect(orders.create).toHaveBeenCalledWith(
@@ -244,7 +256,7 @@ describe('RequestCompletionService', () => {
       const result = await service.complete(
         manager,
         'req1',
-        body([{ amount: '1000', date: '2026-11-04' }]),
+        body([{ amount: '1000', date: '2026-11-04', time: '00:00' }]),
       );
 
       expect(orders.createGroup).toHaveBeenCalledWith(
@@ -273,7 +285,11 @@ describe('RequestCompletionService', () => {
       });
       orders.createGroup.mockResolvedValue([order(10, '0000-070217'), order(11, '0000-070218')]);
 
-      await service.complete(manager, 'req1', body([{ amount: '1000', date: '2026-11-04' }]));
+      await service.complete(
+        manager,
+        'req1',
+        body([{ amount: '1000', date: '2026-11-04', time: '00:00' }]),
+      );
 
       expect(sender.editMessage).toHaveBeenCalledTimes(1);
       const [chat, message, html, buttons] = sender.editMessage.mock.calls[0] as unknown[];
@@ -290,18 +306,22 @@ describe('RequestCompletionService', () => {
       view('our_fop', one);
       orders.create.mockResolvedValue(order(10, '0000-070217'));
 
-      await service.complete(manager, 'req1', body([{ amount: '1000', date: '2026-11-04' }]));
+      await service.complete(
+        manager,
+        'req1',
+        body([{ amount: '1000', date: '2026-11-04', time: '00:00' }]),
+      );
 
       const [, , html, buttons] = sender.editMessage.mock.calls[0] as unknown[];
       expect(html).toContain('✅ Оформлено: № 0000-070217');
       expect(html).toContain('✅ Оплачено повністю: 1 000 грн');
-      expect(buttons).toEqual([ATTACH, CANCEL('0000-070217')]);
+      expect(buttons).toEqual([ATTACH, TIMES, CANCEL('0000-070217')]);
     });
 
     describe('in parts', () => {
       const big = { orders: [orderRow('0000-070217', '200000')] };
       const parts = [
-        { amount: '30000', date: '2026-11-11' },
+        { amount: '30000', date: '2026-11-11', time: '00:00' },
         { payerName: 'Іван', amount: '50000', date: '2026-11-10', time: '14:30' },
       ];
 
@@ -401,7 +421,11 @@ describe('RequestCompletionService', () => {
       sender.editMessage.mockRejectedValue(new Error('telegram down'));
 
       await expect(
-        service.complete(manager, 'req1', body([{ amount: '1000', date: '2026-11-04' }])),
+        service.complete(
+          manager,
+          'req1',
+          body([{ amount: '1000', date: '2026-11-04', time: '00:00' }]),
+        ),
       ).resolves.toEqual({ orderNumbers: ['0000-070217'], skipped: [] });
       expect(cards.releaseCompletion).not.toHaveBeenCalled();
     });
@@ -417,7 +441,11 @@ describe('RequestCompletionService', () => {
       existing();
 
       const error = await failure(
-        service.complete(manager, 'req1', body([{ amount: '1000', date: '2026-11-04' }])),
+        service.complete(
+          manager,
+          'req1',
+          body([{ amount: '1000', date: '2026-11-04', time: '00:00' }]),
+        ),
       );
 
       expect(error).toMatchObject({
@@ -457,7 +485,7 @@ describe('RequestCompletionService', () => {
       orders.create.mockResolvedValue(order(10, '0000-070217-2'));
 
       const result = await service.complete(manager, 'req1', {
-        ...body([{ amount: '1000', date: '2026-11-04' }]),
+        ...body([{ amount: '1000', date: '2026-11-04', time: '00:00' }]),
         addPart: true,
       });
 
@@ -471,7 +499,7 @@ describe('RequestCompletionService', () => {
 
       const error = await failure(
         service.complete(manager, 'req1', {
-          ...body([{ amount: '1000', date: '2026-11-04' }]),
+          ...body([{ amount: '1000', date: '2026-11-04', time: '00:00' }]),
           addPart: true,
         }),
       );
@@ -485,7 +513,11 @@ describe('RequestCompletionService', () => {
       existing({ orderNumber: '0000-070210' });
 
       const error = await failure(
-        service.complete(manager, 'req1', body([{ amount: '1000', date: '2026-11-04' }])),
+        service.complete(
+          manager,
+          'req1',
+          body([{ amount: '1000', date: '2026-11-04', time: '00:00' }]),
+        ),
       );
 
       expect(error).toMatchObject({ code: 'order-taken' });
@@ -523,7 +555,7 @@ describe('RequestCompletionService', () => {
       const result = await service.complete(
         manager,
         'req1',
-        body([{ amount: '1000', date: '2026-11-04' }]),
+        body([{ amount: '1000', date: '2026-11-04', time: '00:00' }]),
       );
 
       expect(callArg(orders.create, 1)).toMatchObject({
@@ -545,8 +577,8 @@ describe('RequestCompletionService', () => {
         manager,
         'req1',
         body([
-          { amount: '1', date: '2026-11-04' },
-          { amount: '2', date: '2026-11-04' },
+          { amount: '1', date: '2026-11-04', time: '00:00' },
+          { amount: '2', date: '2026-11-04', time: '00:00' },
         ]),
       );
 
@@ -656,14 +688,14 @@ describe('RequestCompletionService', () => {
       expect(orders.createGroup).not.toHaveBeenCalled();
     });
 
-    it('should start the day at Kyiv midnight when the manager gives no time', async () => {
+    it('should take a payment at Kyiv midnight', async () => {
       view('card', { orders: [orderRow('0000-070217', '1000')] });
       orders.create.mockResolvedValue(order(10, '0000-070217'));
 
       await service.complete(
         manager,
         'req1',
-        body([{ payerName: 'Петренко Іван', amount: '1000', date: '2026-11-04' }]),
+        body([{ payerName: 'Петренко Іван', amount: '1000', date: '2026-11-04', time: '00:00' }]),
       );
 
       expect(requisites.addMany).toHaveBeenCalledWith(
@@ -762,11 +794,15 @@ describe('RequestCompletionService', () => {
       );
     });
 
-    it('should start the day at Kyiv midnight when the manager gives no time', async () => {
+    it('should take a payment at Kyiv midnight', async () => {
       view('minus', { clientLabel: 'Гук Руслан' });
       orders.create.mockResolvedValue(order(10, 'MC-1', { orderType: OrderType.MINUS_CLOSING }));
 
-      await service.complete(manager, 'req1', body([{ amount: '1000', date: '2026-11-04' }]));
+      await service.complete(
+        manager,
+        'req1',
+        body([{ amount: '1000', date: '2026-11-04', time: '00:00' }]),
+      );
 
       expect(orders.create).toHaveBeenCalledWith(
         4,
@@ -874,10 +910,11 @@ describe('RequestCompletionService', () => {
 
   describe('payment rows', () => {
     it.each([
-      ['a day the calendar does not have', { amount: '10', date: '2026-02-30' }],
-      ['a malformed date', { amount: '10', date: '04.11.2026' }],
+      ['a day the calendar does not have', { amount: '10', date: '2026-02-30', time: '00:00' }],
+      ['a malformed date', { amount: '10', date: '04.11.2026', time: '00:00' }],
+      ['no time', { amount: '10', date: '2026-11-04' }],
       ['a time out of range', { amount: '10', date: '2026-11-04', time: '25:00' }],
-      ['a bad amount', { amount: '1,5', date: '2026-11-04' }],
+      ['a bad amount', { amount: '1,5', date: '2026-11-04', time: '00:00' }],
     ])('should answer 400 for %s and release the claim', async (_, row) => {
       view('our_fop', { orders: [orderRow('0000-070217', '1000')] });
 
@@ -890,7 +927,7 @@ describe('RequestCompletionService', () => {
   });
 
   describe('the claim', () => {
-    const row = { amount: '1000', date: '2026-11-04' };
+    const row = { amount: '1000', date: '2026-11-04', time: '00:00' };
 
     it('should answer 404 for a request of another manager without claiming it', async () => {
       cards.byRequestId.mockResolvedValue({ ...card, managerId: 9 });
@@ -1159,7 +1196,7 @@ describe('RequestCompletionService', () => {
         const [, , html, buttons] = sender.editMessage.mock.calls[0] as unknown[];
         expect(html).toContain('✅ Оформлено: № 0000-070217');
         expect(html).toContain('✅ Оплачено 04.11.2026 10:00');
-        expect(buttons).toEqual([ATTACH, CANCEL('0000-070217')]);
+        expect(buttons).toEqual([ATTACH, TIMES, CANCEL('0000-070217')]);
       },
     );
 
@@ -1190,7 +1227,7 @@ describe('RequestCompletionService', () => {
       orders.create.mockResolvedValue(order(10, '0000-070217'));
 
       await service.complete(manager, 'req1', {
-        payments: [{ amount: '1000', date: '2026-11-04' }],
+        payments: [{ amount: '1000', date: '2026-11-04', time: '00:00' }],
         orders: rows([' 0000-070217 ', '1200.50', '46.5']),
         comment: ' нова примітка ',
       });
@@ -1208,7 +1245,7 @@ describe('RequestCompletionService', () => {
       orders.createGroup.mockResolvedValue([order(10, '0000-070217'), order(11, '0000-070218')]);
 
       await service.complete(manager, 'req1', {
-        payments: [{ amount: '1000', date: '2026-11-04' }],
+        payments: [{ amount: '1000', date: '2026-11-04', time: '00:00' }],
         orders: rows(['0000-070218', '350', '44'], ['0000-070217', '650', '46']),
       });
 
@@ -1239,14 +1276,14 @@ describe('RequestCompletionService', () => {
       orders.create.mockResolvedValue(order(10, '0000-070217'));
 
       await service.complete(manager, 'req1', {
-        payments: [{ amount: '1000', date: '2026-11-04' }],
+        payments: [{ amount: '1000', date: '2026-11-04', time: '00:00' }],
       });
       expect(callArg(orders.create, 1)).toMatchObject({ comment: 'терміново' });
 
       orders.create.mockClear();
       cards.byRequestId.mockResolvedValue(card);
       await service.complete(manager, 'req1', {
-        payments: [{ amount: '1000', date: '2026-11-04' }],
+        payments: [{ amount: '1000', date: '2026-11-04', time: '00:00' }],
         comment: '  ',
       });
       expect(callArg(orders.create, 1)).toMatchObject({ comment: undefined });
@@ -1260,7 +1297,7 @@ describe('RequestCompletionService', () => {
       orders.create.mockResolvedValue(order(10, '0000-070217'));
 
       await service.complete(manager, 'req1', {
-        payments: [{ amount: '1000', date: '2026-11-04' }],
+        payments: [{ amount: '1000', date: '2026-11-04', time: '00:00' }],
       });
 
       expect(callArg(orders.create, 1)).toMatchObject({
@@ -1273,7 +1310,7 @@ describe('RequestCompletionService', () => {
       orders.create.mockResolvedValue(order(10, '0000-070217'));
 
       await service.complete(manager, 'req1', {
-        payments: [{ amount: '1000', date: '2026-11-04' }],
+        payments: [{ amount: '1000', date: '2026-11-04', time: '00:00' }],
         orders: rows(['0000-070217', '1200', '46']),
       });
 
@@ -1668,6 +1705,117 @@ describe('RequestCompletionService', () => {
     });
   });
 
+  describe('editPaymentTimes', () => {
+    const done = { ...card, completedAt: new Date('2026-11-04T10:00:00Z'), orderIds: [10, 11] };
+    const requisite = (id: number, paidAt: Date | null, payerName = 'Іван') => ({
+      id,
+      orderId: 10,
+      payerName,
+      amount: new Prisma.Decimal('700'),
+      paidAt,
+    });
+
+    beforeEach(() => {
+      cards.byRequestId.mockResolvedValue(done);
+      requisites.forOrders.mockResolvedValue([
+        requisite(7, kyivDateTime(2026, 11, 4)),
+        requisite(8, null, 'Не вказано'),
+      ]);
+      requisites.setPaidAt.mockResolvedValue(undefined);
+      orders.numbersByIds.mockResolvedValue(['0000-070217', '0000-070218']);
+      orders.findById.mockResolvedValue(order(10, '0000-070217', { adminMessageId: 31 }));
+    });
+
+    it('should store the changed times only and report them in reply to the order notice', async () => {
+      const result = await service.editPaymentTimes(manager, 'req1', {
+        payments: [
+          { id: 7, date: '2026-11-04', time: '14:30' },
+          { id: 8, date: '2026-11-05', time: '09:05' },
+        ],
+      });
+
+      expect(result).toEqual({ changed: 2 });
+      expect(requisites.forOrders).toHaveBeenCalledWith([10, 11]);
+      expect(requisites.setPaidAt).toHaveBeenCalledWith([
+        { id: 7, paidAt: kyivDateTime(2026, 11, 4, 14, 30) },
+        { id: 8, paidAt: kyivDateTime(2026, 11, 5, 9, 5) },
+      ]);
+      expect(orders.setPaidAt).not.toHaveBeenCalled();
+      const [topic, html, , options] = sender.sendToTopic.mock.calls[0] as unknown[];
+      expect([topic, options]).toEqual(['payments', { replyTo: 31 }]);
+      expect(html).toContain('🕒 <b>Змінено дату й час оплати</b> · № 0000-070217, 0000-070218');
+      expect(html).toContain('• Іван · 700 грн: 00:00 04.11.2026 → 14:30 04.11.2026');
+      expect(html).toContain('• 700 грн: без дати → 09:05 05.11.2026');
+      expect(html).toContain('Менеджер: Уляна');
+    });
+
+    it('should skip a payment whose time is the same', async () => {
+      await service.editPaymentTimes(manager, 'req1', {
+        payments: [
+          { id: 7, date: '2026-11-04', time: '00:00' },
+          { id: 8, date: '2026-11-05', time: '09:05' },
+        ],
+      });
+
+      expect(requisites.setPaidAt).toHaveBeenCalledWith([
+        { id: 8, paidAt: kyivDateTime(2026, 11, 5, 9, 5) },
+      ]);
+    });
+
+    it.each([
+      ['nothing changed', [{ id: 7, date: '2026-11-04', time: '00:00' }], 'Ви нічого не змінили.'],
+      [
+        'a payment of another request',
+        [{ id: 99, date: '2026-11-04', time: '10:00' }],
+        'Платіж не належить цьому запиту.',
+      ],
+      ['no time', [{ id: 7, date: '2026-11-04', time: '' }], 'Вкажіть час оплати.'],
+      ['a time in the future', [{ id: 7, date: '2999-01-01', time: '10:00' }], undefined],
+    ])('should answer 400 and store nothing for %s', async (_, payments, message) => {
+      const error = await failure(service.editPaymentTimes(manager, 'req1', { payments }));
+
+      expect(error).toMatchObject({ status: HttpStatus.BAD_REQUEST, code: 'invalid-request' });
+      if (message) expect(error.message).toBe(message);
+      expect(requisites.setPaidAt).not.toHaveBeenCalled();
+    });
+
+    it('should answer 404 for the request of another manager', async () => {
+      cards.byRequestId.mockResolvedValue({ ...done, managerId: 9 });
+
+      const error = await failure(
+        service.editPaymentTimes(manager, 'req1', {
+          payments: [{ id: 7, date: '2026-11-04', time: '10:00' }],
+        }),
+      );
+
+      expect(error).toMatchObject({ status: HttpStatus.NOT_FOUND, code: 'not-found' });
+      expect(requisites.setPaidAt).not.toHaveBeenCalled();
+    });
+
+    it('should answer 409 not-completed before the orders exist', async () => {
+      cards.byRequestId.mockResolvedValue(card);
+
+      const error = await failure(
+        service.editPaymentTimes(manager, 'req1', {
+          payments: [{ id: 7, date: '2026-11-04', time: '10:00' }],
+        }),
+      );
+
+      expect(error).toMatchObject({ status: HttpStatus.CONFLICT, code: 'not-completed' });
+    });
+
+    it('should still answer when the report cannot be sent', async () => {
+      sender.sendToTopic.mockRejectedValue(new Error('telegram down'));
+
+      await expect(
+        service.editPaymentTimes(manager, 'req1', {
+          payments: [{ id: 7, date: '2026-11-04', time: '10:00' }],
+        }),
+      ).resolves.toEqual({ changed: 1 });
+      expect(logError).toHaveBeenCalled();
+    });
+  });
+
   describe('markPaid', () => {
     const done = { ...card, completedAt: new Date('2026-11-04T10:00:00Z'), orderIds: [10, 11] };
     const when = { date: '2026-11-04', time: '14:30' };
@@ -1694,14 +1842,14 @@ describe('RequestCompletionService', () => {
       expect([chat, message, buttons]).toEqual([
         555n,
         77,
-        [ATTACH, CANCEL('0000-070217'), CANCEL('0000-070218')],
+        [ATTACH, TIMES, CANCEL('0000-070217'), CANCEL('0000-070218')],
       ]);
       expect(html).toContain('✅ Оформлено: № 0000-070217, 0000-070218');
       expect(html).toContain('✅ Оплачено 04.11.2026 14:30');
     });
 
-    it('should start the day at Kyiv midnight without a time', async () => {
-      await service.markPaid(manager, 'req1', { date: '2026-11-04' });
+    it('should take a payment at Kyiv midnight', async () => {
+      await service.markPaid(manager, 'req1', { date: '2026-11-04', time: '00:00' });
 
       expect(orders.setPaidAt).toHaveBeenCalledWith([10, 11], kyivDateTime(2026, 11, 4));
     });
@@ -1746,15 +1894,16 @@ describe('RequestCompletionService', () => {
         expect(requisites.fillPaidAt).toHaveBeenCalledWith([10, 11], paidAt);
         const [, , html, buttons] = sender.editMessage.mock.calls[0] as unknown[];
         expect(html).toContain('✅ Оплачено 04.11.2026 14:30');
-        expect(buttons).toEqual([ATTACH, CANCEL('0000-070217'), CANCEL('0000-070218')]);
+        expect(buttons).toEqual([ATTACH, TIMES, CANCEL('0000-070217'), CANCEL('0000-070218')]);
       },
     );
 
     it.each([
-      ['a date in the future', { date: '2999-01-01' }],
+      ['a date in the future', { date: '2999-01-01', time: '00:00' }],
       ['a time in the future today', { date: '2999-01-01', time: '00:01' }],
-      ['a malformed date', { date: '04.11.2026' }],
-      ['a day the calendar does not have', { date: '2026-02-30' }],
+      ['a malformed date', { date: '04.11.2026', time: '00:00' }],
+      ['a day the calendar does not have', { date: '2026-02-30', time: '00:00' }],
+      ['no time', { date: '2026-11-04' }],
       ['a bad time', { date: '2026-11-04', time: '25:00' }],
     ])('should answer 400 for %s', async (_, dto) => {
       const error = await failure(service.markPaid(manager, 'req1', dto));
