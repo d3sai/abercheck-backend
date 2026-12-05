@@ -134,7 +134,7 @@ export class PaymentRowDto {
   @MaxLength(32)
   amount!: string;
 
-  /** Required, as is the time: finance checks the payments by them. */
+  /** Left out when a request is created; the completion form requires it, with the time. */
   @IsOptional()
   @IsString()
   @MaxLength(10)
@@ -300,14 +300,14 @@ export function toCreateInput(dto: CreateMiniappRequestDto, now = new Date()): C
     return {
       ...common,
       orders,
-      payments: storable(toPayments(dto.kind, dto.payments ?? [], now)),
+      payments: storable(toPayments(dto.kind, dto.payments ?? [], now, false)),
     };
   }
 
   const clientLabel = text(dto.clientLabel);
   if (!clientLabel) throw invalid('Вкажіть клієнта.');
   const sum = money(dto.sum);
-  const payments = toPayments('minus', dto.payments ?? [], now);
+  const payments = toPayments('minus', dto.payments ?? [], now, false);
   if (payments.length > 1) throw invalid('Для цього запиту потрібна одна дата оплати.');
   if (!new Prisma.Decimal(payments[0]!.amount).equals(sum)) {
     throw invalid('Сума платежу має дорівнювати сумі мінусу.');
@@ -377,23 +377,29 @@ const notInFuture = (paid: Date, now: Date): Date => {
 };
 
 /**
- * The date and the time are required. A new minus takes one row; our_fop and
- * foreign_fop may take none, as the client may not have paid yet. Never in the future.
+ * The date and the time are required; a new request carries none (`dated` false): they are asked
+ * when the manager accepts. A new minus takes one row; our_fop and foreign_fop may take none, as the
+ * client may not have paid yet. Never in the future.
  */
-export function toPayments(kind: RequestKind, rows: PaymentRowDto[], now = new Date()): Payment[] {
+export function toPayments(
+  kind: RequestKind,
+  rows: PaymentRowDto[],
+  now = new Date(),
+  dated = true,
+): Payment[] {
   const least = paysAfterConfirm(kind) ? 0 : 1;
   if (rows.length < least || rows.length > MAX_PAYMENTS) {
     throw invalid(`Додайте від ${least} до ${MAX_PAYMENTS} платежів.`);
   }
   return rows.map((row) => {
-    const date = text(row.date);
-    if (date === null) throw invalid('Вкажіть дату оплати.');
-    if (text(row.time) === null) throw invalid('Вкажіть час оплати.');
+    const date = dated ? text(row.date) : null;
+    if (dated && date === null) throw invalid('Вкажіть дату оплати.');
+    if (dated && text(row.time) === null) throw invalid('Вкажіть час оплати.');
     return {
       payerName: text(row.payerName),
       account: text(row.account),
       amount: money(row.amount),
-      paidAt: notInFuture(paidAt(date, text(row.time)), now),
+      paidAt: date === null ? null : notInFuture(paidAt(date, text(row.time)), now),
     };
   });
 }

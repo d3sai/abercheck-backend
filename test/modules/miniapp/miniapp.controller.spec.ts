@@ -1,6 +1,5 @@
 import { HttpStatus, Logger } from '@nestjs/common';
 import { ApiError } from '../../../src/common/api-error';
-import { kyivDateTime } from '../../../src/common/kyiv-time';
 import {
   Currency,
   type FinanceRequestCard,
@@ -92,7 +91,8 @@ describe('MiniappController', () => {
       payerName: 'Петренко Іван',
       account: null,
       amount: '4972.00',
-      paidAt: kyivDateTime(2026, 11, 4, 10, 15).toISOString(),
+      // the date is asked after the financier accepts
+      paidAt: null,
     };
     // a payment row goes with card and minus; our_fop and foreign_fop pay after confirming
     const base = { officialDocs: true, payments: [paid] };
@@ -178,27 +178,24 @@ describe('MiniappController', () => {
         withPercent: true,
         comment: null,
         officialDocs: true,
-        payments: [
-          {
-            payerName: null,
-            account: null,
-            amount: '1500.50',
-            paidAt: kyivDateTime(2026, 11, 4, 9, 5).toISOString(),
-          },
-        ],
+        payments: [{ payerName: null, account: null, amount: '1500.50', paidAt: null }],
       });
     });
 
-    it.each([
-      ['no date', { amount: '100', time: '09:05' }, 'Вкажіть дату оплати.'],
-      ['no time', { amount: '100', date: '2026-11-04' }, 'Вкажіть час оплати.'],
-    ])('should refuse a payment with %s', async (_, payment, message) => {
-      const error = await failure(
-        create({ kind: 'minus', sum: '100', clientLabel: 'Іван', payments: [payment] }),
-      );
+    it('should send a request without a date: it is asked after the financier accepts', async () => {
+      await create({
+        kind: 'minus',
+        sum: '100',
+        clientLabel: 'Іван',
+        payments: [{ amount: '100' }],
+      });
 
-      expect(error).toMatchObject({ status: 400, message });
-      expect(requests.create).not.toHaveBeenCalled();
+      expect(requests.create).toHaveBeenCalledWith(
+        manager,
+        expect.objectContaining({
+          payments: [{ payerName: null, account: null, amount: '100.00', paidAt: null }],
+        }),
+      );
     });
 
     it('should treat null optional fields as absent on create', async () => {
