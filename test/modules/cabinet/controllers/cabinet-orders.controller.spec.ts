@@ -143,6 +143,26 @@ describe('CabinetOrdersController', () => {
         },
       });
     });
+
+    it('should show who reconciled the order and the problems the financier raised', async () => {
+      const ledger = ledgerOf(8);
+      Object.assign(ledger.order, {
+        verifiedAt: new Date('2026-12-09T16:40:00Z'),
+        verifiedByName: "Мар'яна",
+        problem: 'processing,receipt',
+        problemAt: new Date('2026-12-09T16:34:00Z'),
+        problemByName: "Мар'яна",
+      });
+      orders.findLedger.mockResolvedValue(ledger);
+
+      await expect(controller.detail(admin, '0000-066717')).resolves.toMatchObject({
+        verifiedAt: '2026-12-09T16:40:00.000Z',
+        verifiedByName: "Мар'яна",
+        problems: ['Квитанція в обробці', 'Немає квитанції'],
+        problemAt: '2026-12-09T16:34:00.000Z',
+        problemByName: "Мар'яна",
+      });
+    });
   });
 
   describe('create', () => {

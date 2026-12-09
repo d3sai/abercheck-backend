@@ -16,6 +16,7 @@ import type { OrderLedger, OrderWithManager, OrderWithPaid } from '../orders/ord
 import type { Activity, ActivityKind } from '../reports/activity.service';
 import type { ReportBucket } from '../reports/daily-report.service';
 import type { PeriodStats, Snapshot, Totals } from '../reports/stats.service';
+import { PROBLEMS, problemsOf } from '../telegram/verification/verification.messages';
 
 const money = (value: Prisma.Decimal) => value.toFixed(2);
 
@@ -116,6 +117,11 @@ export interface OrderDetailView extends OrderSummaryView {
   refunds: RefundView[];
   attachments: OrderAttachmentView[];
   requisites: OrderRequisiteView[];
+  verifiedAt: string | null;
+  verifiedByName: string | null;
+  problems: string[];
+  problemAt: string | null;
+  problemByName: string | null;
 }
 
 export interface ManagerView extends MeResponse {
@@ -127,7 +133,7 @@ export interface ManagerView extends MeResponse {
 export interface SnapshotView {
   statusCounts: Record<OrderStatus, number>;
   outstanding: TotalsView;
-  unmatched: TotalsView;
+  unmatched: TotalsView & { inOtherCurrency: number };
 }
 
 export interface PeriodView {
@@ -231,6 +237,11 @@ export function toOrderDetail(
     exchangeRate: order.exchangeRate?.toFixed(4) ?? null,
     comment: order.comment,
     paidAt: order.paidAt?.toISOString() ?? null,
+    verifiedAt: order.verifiedAt?.toISOString() ?? null,
+    verifiedByName: order.verifiedByName,
+    problems: problemsOf(order.problem).map((code) => PROBLEMS[code]),
+    problemAt: order.problemAt?.toISOString() ?? null,
+    problemByName: order.problemByName,
     ourFop: order.ourFop,
     period: order.period,
     sheetUrl: order.sheetUrl,
@@ -270,7 +281,10 @@ export function toSnapshotView(snapshot: Snapshot): SnapshotView {
   return {
     statusCounts: snapshot.statusCounts,
     outstanding: totals(snapshot.outstanding),
-    unmatched: totals(snapshot.unmatched),
+    unmatched: {
+      ...totals(snapshot.unmatched),
+      inOtherCurrency: snapshot.unmatched.inOtherCurrency,
+    },
   };
 }
 

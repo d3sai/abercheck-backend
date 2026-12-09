@@ -13,7 +13,7 @@ export interface Totals {
 export interface Snapshot {
   statusCounts: Record<OrderStatus, number>;
   outstanding: Totals;
-  unmatched: Totals;
+  unmatched: Totals & { inOtherCurrency: number };
 }
 
 export interface PeriodRange {
@@ -50,7 +50,7 @@ export class StatsService {
 
   async snapshot(managerId?: number): Promise<Snapshot> {
     const unpaid = { status: { in: UNPAID_STATUSES }, managerId, currency: Currency.UAH };
-    const [groups, due, paid, refunded, unmatched] = await Promise.all([
+    const [groups, due, paid, refunded, unmatched, unmatchedOther] = await Promise.all([
       this.prisma.order.groupBy({ by: ['status'], where: { managerId }, _count: { _all: true } }),
       this.prisma.order.aggregate({ where: unpaid, _count: true, _sum: { amountDue: true } }),
       this.prisma.payment.aggregate({ where: { order: unpaid }, _sum: { amount: true } }),
@@ -59,6 +59,9 @@ export class StatsService {
         where: { orderId: null, dismissedAt: null, currency: Currency.UAH },
         _count: true,
         _sum: { amount: true },
+      }),
+      this.prisma.payment.count({
+        where: { orderId: null, dismissedAt: null, currency: { not: Currency.UAH } },
       }),
     ]);
 
@@ -73,7 +76,11 @@ export class StatsService {
     return {
       statusCounts,
       outstanding: { count: due._count, amount: owed },
-      unmatched: { count: unmatched._count, amount: unmatched._sum.amount ?? zero() },
+      unmatched: {
+        count: unmatched._count + unmatchedOther,
+        amount: unmatched._sum.amount ?? zero(),
+        inOtherCurrency: unmatchedOther,
+      },
     };
   }
 

@@ -8,7 +8,7 @@ const d = (value: string) => new Prisma.Decimal(value);
 
 describe('StatsService', () => {
   const order = { groupBy: jest.fn(), aggregate: jest.fn() };
-  const payment = { aggregate: jest.fn(), findMany: jest.fn() };
+  const payment = { aggregate: jest.fn(), findMany: jest.fn(), count: jest.fn() };
   const refund = { aggregate: jest.fn() };
   let service: StatsService;
 
@@ -37,6 +37,20 @@ describe('StatsService', () => {
         ),
       );
       refund.aggregate.mockResolvedValue({ _sum: { amount: d('500') } });
+      payment.count.mockResolvedValue(0);
+    });
+
+    it('should count unknown payments in every currency, as the review queue lists them', async () => {
+      payment.count.mockResolvedValue(1);
+
+      const snapshot = await service.snapshot();
+
+      expect(snapshot.unmatched.count).toBe(5);
+      expect(snapshot.unmatched.amount.toFixed(2)).toBe('2500.50');
+      expect(snapshot.unmatched.inOtherCurrency).toBe(1);
+      expect(payment.count).toHaveBeenCalledWith({
+        where: { orderId: null, dismissedAt: null, currency: { not: 'UAH' } },
+      });
     });
 
     it('should count orders by status and sum what unpaid orders still owe', async () => {
