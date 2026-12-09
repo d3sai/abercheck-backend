@@ -9,19 +9,22 @@ const path = require('path');
 function backfillForeignFop({ listCards, kindOf, markForeignFop }) {
   return async (since) => {
     const failed = [];
+    let firstError = null;
     let updated = 0;
     for (const card of await listCards(since)) {
       if (card.orderIds.length === 0) continue;
       let kind;
       try {
         kind = await kindOf(card.requestId);
-      } catch {
+      } catch (error) {
         failed.push(card.requestId);
+        const cause = error?.cause?.code ?? error?.cause?.message;
+        firstError ??= `${error instanceof Error ? error.message : String(error)}${cause ? ` (${cause})` : ''}`;
         continue;
       }
       if (kind === 'foreign_fop') updated += await markForeignFop(card.orderIds);
     }
-    return { updated, failed };
+    return { updated, failed, firstError };
   };
 }
 
@@ -33,6 +36,12 @@ async function main() {
   };
   require('dotenv').config({ path: path.resolve(opt('env') ?? '.env'), quiet: true });
   const { Client } = require('pg');
+  if (typeof fetch !== 'function') {
+    throw new Error(`Node ${process.version} has no fetch: run the script with Node 18 or newer`);
+  }
+  if (!process.env.FINANCE_API_URL || !process.env.FINANCE_API_TOKEN) {
+    throw new Error('FINANCE_API_URL and FINANCE_API_TOKEN must be set in the env file');
+  }
   const apply = args.includes('--apply');
   const since = opt('since') ? new Date(`${opt('since')}T00:00:00+02:00`) : new Date(0);
   const base = process.env.FINANCE_API_URL.replace(/\/+$/, '');
@@ -55,7 +64,7 @@ async function main() {
           redirect: 'error',
           signal: AbortSignal.timeout(10_000),
         });
-        if (!res.ok) throw new Error(`http-${res.status}`);
+        if (!res.ok) throw new Error(`HTTP ${res.status} from ${base}/internal/requests/…`);
         return (await res.json()).request.kind;
       },
       markForeignFop: async (ids) => {
@@ -70,9 +79,12 @@ async function main() {
         return result.rowCount;
       },
     });
-    const { updated, failed } = await run(since);
+    const { updated, failed, firstError } = await run(since);
     console.log(`${apply ? 'updated' : 'would update'} ${updated} orders`);
-    if (failed.length > 0) console.log(`finance did not answer for: ${failed.join(', ')}`);
+    if (failed.length > 0) {
+      console.log(`finance did not answer for ${failed.length} requests; first error: ${firstError}`);
+      console.log(`requests: ${failed.join(', ')}`);
+    }
   } finally {
     await db.end();
   }

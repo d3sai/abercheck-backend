@@ -4,7 +4,7 @@ const { backfillForeignFop } = require('../../scripts/backfill-foreign-fop-chann
     listCards: (since: Date) => Promise<{ requestId: string; orderIds: number[] }[]>;
     kindOf: (requestId: string) => Promise<string | null>;
     markForeignFop: (orderIds: number[]) => Promise<number>;
-  }) => (since: Date) => Promise<{ updated: number; failed: string[] }>;
+  }) => (since: Date) => Promise<{ updated: number; failed: string[]; firstError: string | null }>;
 };
 
 describe('backfillForeignFop', () => {
@@ -28,7 +28,7 @@ describe('backfillForeignFop', () => {
     expect(listCards).toHaveBeenCalledWith(since);
     expect(markForeignFop).toHaveBeenCalledTimes(1);
     expect(markForeignFop).toHaveBeenCalledWith([1, 2]);
-    expect(result).toEqual({ updated: 2, failed: ['r-down'] });
+    expect(result).toEqual({ updated: 2, failed: ['r-down'], firstError: 'timeout' });
   });
 
   it('skips cards that created no orders', async () => {
