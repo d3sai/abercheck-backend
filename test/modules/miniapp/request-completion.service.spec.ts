@@ -5,6 +5,7 @@ import {
   Currency,
   type FinanceRequestCard,
   type Manager,
+  OrderChannel,
   OrderType,
   Prisma,
 } from '../../../src/generated/prisma/client';
@@ -562,6 +563,7 @@ describe('RequestCompletionService', () => {
         orderNumber: '0000-070217',
         clientName: 'ФОП Іванов',
         paidAt: kyivDateTime(2026, 11, 4),
+        channel: OrderChannel.FOREIGN_FOP,
       });
       expect(callArg(orders.create, 2)).toEqual({ notify: false, addPart: false });
       expect(callArg(requisites.addMany, 0)).toBe(10);

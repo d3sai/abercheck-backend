@@ -56,7 +56,7 @@ export class StatsService {
       this.prisma.payment.aggregate({ where: { order: unpaid }, _sum: { amount: true } }),
       this.prisma.refund.aggregate({ where: { order: unpaid }, _sum: { amount: true } }),
       this.prisma.payment.aggregate({
-        where: { orderId: null, currency: Currency.UAH },
+        where: { orderId: null, dismissedAt: null, currency: Currency.UAH },
         _count: true,
         _sum: { amount: true },
       }),
@@ -86,6 +86,7 @@ export class StatsService {
         select: {
           amount: true,
           paidAt: true,
+          dismissedAt: true,
           order: { select: { status: true, manager: { select: { id: true, name: true } } } },
         },
       }),
@@ -109,9 +110,9 @@ export class StatsService {
     const byManager = new Map<number, Totals & { managerId: number; name: string }>();
     const total: Totals = { count: 0, amount: zero() };
 
-    for (const { amount, paidAt, order } of payments) {
+    for (const { amount, paidAt, order, dismissedAt } of payments) {
       add(total, amount);
-      byBucket[order?.status ?? 'UNMATCHED'] += 1;
+      if (order || !dismissedAt) byBucket[order?.status ?? 'UNMATCHED'] += 1;
       const day = daily.get(kyivDate(paidAt));
       if (day) {
         add(day, amount);

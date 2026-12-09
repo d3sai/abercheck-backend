@@ -23,6 +23,7 @@ import { ForeignDraftService } from '../../../src/modules/telegram/order-draft/f
 import { KitDraftService } from '../../../src/modules/telegram/order-draft/kit-draft.service';
 import { TelegramSender } from '../../../src/modules/telegram/core/telegram-sender';
 import { OrderDraftService } from '../../../src/modules/telegram/order-draft/order-draft.service';
+import { DraftAttachmentNotifier } from '../../../src/modules/telegram/order-draft/draft-attachment-notifier';
 import { TelegramModule } from '../../../src/modules/telegram/telegram.module';
 
 @Global()
@@ -49,9 +50,11 @@ class ManagersStub {}
     { provide: CashDraftService, useValue: {} },
     { provide: ForeignDraftService, useValue: {} },
     { provide: OrderVerificationService, useValue: {} },
+    { provide: DraftAttachmentNotifier, useValue: {} },
   ],
   exports: [
     TelegramSender,
+    DraftAttachmentNotifier,
     OrderVerificationService,
     KitDraftService,
     CashDraftService,

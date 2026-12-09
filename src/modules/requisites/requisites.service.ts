@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { type OrderRequisite, Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import type { Initiator } from '../refunds/refund.events';
+import { markManagerActed } from '../orders/order-ledger';
 
 export interface RequisiteInput {
   payerName: string;
@@ -36,6 +37,7 @@ export class RequisitesService {
         }),
       );
     }
+    await markManagerActed(this.prisma, [orderId]);
     return created;
   }
 
@@ -70,11 +72,12 @@ export class RequisitesService {
   }
 
   async setPaidAt(changes: { id: number; paidAt: Date }[]): Promise<void> {
-    await this.prisma.$transaction(
+    const updated = await this.prisma.$transaction(
       changes.map(({ id, paidAt }) =>
         this.prisma.orderRequisite.update({ where: { id }, data: { paidAt } }),
       ),
     );
+    await markManagerActed(this.prisma, [...new Set(updated.map((row) => row.orderId))]);
   }
 
   list(orderId: number): Promise<OrderRequisite[]> {

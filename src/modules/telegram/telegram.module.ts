@@ -91,6 +91,7 @@ import { TelegramSender } from './core/telegram-sender';
   ],
   exports: [
     TelegramSender,
+    DraftAttachmentNotifier,
     OrderVerificationService,
     KitDraftService,
     CashDraftService,

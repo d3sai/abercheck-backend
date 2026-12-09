@@ -17,6 +17,7 @@ describe('AttachmentsService.saveFromTelegram', () => {
   const prisma = {
     orderAttachment: { create: jest.fn() },
     order: { findUnique: jest.fn() },
+    $executeRaw: jest.fn(),
   };
   const bot = {
     telegram: { sendDocument: jest.fn(), sendPhoto: jest.fn(), sendMediaGroup: jest.fn() },
@@ -55,6 +56,14 @@ describe('AttachmentsService.saveFromTelegram', () => {
   });
 
   afterEach(() => jest.resetAllMocks());
+
+  it('should stamp the order as fixed when a receipt is added', async () => {
+    bot.telegram.sendDocument.mockResolvedValue({ document: { file_id: 'a' }, message_id: 10 });
+
+    await service.saveFromTelegram(order, [file('a')], uploader, false);
+
+    expect(prisma.$executeRaw.mock.calls.map((call: unknown[]) => call.slice(2))).toEqual([[[1]]]);
+  });
 
   it('should send a single file as one document message', async () => {
     bot.telegram.sendDocument.mockResolvedValue({ document: { file_id: 'f1' }, message_id: 10 });

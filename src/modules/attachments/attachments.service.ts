@@ -16,6 +16,7 @@ import {
 } from '../telegram/core/format';
 import { formatRate } from '../telegram/notifications/order-templates';
 import { AttachmentNotFoundError, AttachmentStorageError } from './attachments.errors';
+import { markManagerActed } from '../orders/order-ledger';
 
 type CaptionOrder = Pick<
   Order,
@@ -90,7 +91,7 @@ export class AttachmentsService {
   ): Promise<OrderAttachment[]> {
     const anchor = await this.anchorOf(order.id);
     // in parallel: one by one, a few phone photos outlast the Mini App's wait for the upload
-    return Promise.all(
+    const saved = await Promise.all(
       files.map((file) =>
         this.store(
           order,
@@ -111,6 +112,8 @@ export class AttachmentsService {
         ),
       ),
     );
+    await markManagerActed(this.prisma, [order.id]);
+    return saved;
   }
 
   async saveFromTelegram(
@@ -146,6 +149,7 @@ export class AttachmentsService {
         )),
       );
     }
+    await markManagerActed(this.prisma, [order.id]);
     return attachments;
   }
 

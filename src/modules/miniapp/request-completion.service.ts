@@ -8,6 +8,7 @@ import {
   type Manager,
   type Order,
   type OrderRequisite,
+  OrderChannel,
   OrderType,
   Prisma,
 } from '../../generated/prisma/client';
@@ -660,6 +661,7 @@ export class RequestCompletionService {
       comment: view.comment ?? undefined,
       // the client may not have paid yet: no date until «➕ Додати оплату»
       paidAt: earliest(payments) ?? undefined,
+      ...(view.kind === 'foreign_fop' && { channel: OrderChannel.FOREIGN_FOP }),
     };
     const orders =
       items.length === 1

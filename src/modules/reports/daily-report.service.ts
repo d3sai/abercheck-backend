@@ -38,7 +38,12 @@ export class DailyReportService {
     const [payments, refunds] = await Promise.all([
       this.prisma.payment.findMany({
         where: { paidAt: window },
-        select: { amount: true, currency: true, order: { select: { status: true } } },
+        select: {
+          amount: true,
+          currency: true,
+          dismissedAt: true,
+          order: { select: { status: true } },
+        },
       }),
       this.prisma.refund.findMany({
         where: { createdAt: window },
@@ -51,7 +56,9 @@ export class DailyReportService {
     const byBucket = emptyBuckets();
     let totalAmount = zero;
     for (const payment of payments) {
-      byBucket[payment.order?.status ?? 'UNMATCHED'] += 1;
+      // a payment the financier set aside as not ours is money received, not an unknown payment
+      if (payment.order || !payment.dismissedAt)
+        byBucket[payment.order?.status ?? 'UNMATCHED'] += 1;
       if (payment.currency === Currency.USD) {
         usd.paymentsAmount = usd.paymentsAmount.plus(payment.amount);
       } else if (payment.currency === Currency.UAH) {

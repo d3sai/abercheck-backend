@@ -56,6 +56,14 @@ describe('StatsService', () => {
       expect(snapshot.unmatched.amount.toFixed(2)).toBe('2500.50');
     });
 
+    it('should leave payments set aside as not ours out of the unknown total', async () => {
+      await service.snapshot();
+
+      expect(payment.aggregate).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { orderId: null, dismissedAt: null, currency: 'UAH' } }),
+      );
+    });
+
     it('should count only the orders of the given manager', async () => {
       await service.snapshot(7);
 
@@ -99,6 +107,22 @@ describe('StatsService', () => {
       ]);
       refund.aggregate.mockResolvedValue({ _count: 1, _sum: { amount: d('10') } });
       order.aggregate.mockResolvedValue({ _count: 3, _sum: { amountDue: d('900') } });
+    });
+
+    it('should keep a payment set aside as not ours out of the unknown bucket', async () => {
+      payment.findMany.mockResolvedValue([
+        {
+          amount: d('20'),
+          paidAt: new Date('2026-09-11T10:00:00Z'),
+          order: null,
+          dismissedAt: new Date(),
+        },
+      ]);
+
+      const stats = await service.period(range);
+
+      expect(stats.payments.count).toBe(1);
+      expect(stats.byBucket.UNMATCHED).toBe(0);
     });
 
     it('should total the payments of the period by status, Kyiv day and manager', async () => {

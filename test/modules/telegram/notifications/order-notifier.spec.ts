@@ -1,5 +1,5 @@
 import { Test } from '@nestjs/testing';
-import { Currency, Prisma } from '../../../../src/generated/prisma/client';
+import { Currency, OrderChannel, Prisma } from '../../../../src/generated/prisma/client';
 import type { OrderCreated } from '../../../../src/modules/orders/order.events';
 import { PrismaService } from '../../../../src/common/prisma/prisma.service';
 import { OrderNotifier } from '../../../../src/modules/telegram/notifications/order-notifier';
@@ -35,6 +35,8 @@ describe('OrderNotifier', () => {
       problemByName: null,
       verifyMessageId: null,
       orderType: 'REGULAR',
+      channel: OrderChannel.OUR_ACCOUNT,
+      managerActedAt: null,
       status: 'AWAITING_PAYMENT',
       managerId: 7,
       createdAt: new Date('2026-09-12T09:57:00Z'),

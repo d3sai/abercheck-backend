@@ -17,6 +17,7 @@ import { DraftAttachmentNotifier } from './draft-attachment-notifier';
 import { DraftModeStore } from './draft-mode.store';
 import { PendingFilesStore } from './pending-files.store';
 import { requisitesErrors } from './requisites.messages';
+import { CASH_LABEL } from '../../orders/order-channel';
 
 export interface CashDraft {
   plan: CashPlan;
@@ -30,8 +31,6 @@ export class CashDraftStore extends DraftModeStore<CashDraft> {}
 const CASH_DRAFT_TTL_MS = 10 * 60_000;
 
 const CASH_MODE_TTL_MS = 30 * 60_000;
-
-const CASH_LABEL = 'Оплата готівкою';
 
 const IN_CURRENCY: Record<Currency, string> = { UAH: 'гривнях', USD: 'доларах', EUR: 'євро' };
 

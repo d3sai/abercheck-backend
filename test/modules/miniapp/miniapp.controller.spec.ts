@@ -19,6 +19,7 @@ import type { PendingOrdersService } from '../../../src/modules/miniapp/pending-
 import type { DirectOrdersService } from '../../../src/modules/miniapp/direct-orders.service';
 import type { RequestCompletionService } from '../../../src/modules/miniapp/request-completion.service';
 import type { RequestSyncService } from '../../../src/modules/finance-sync/request-sync.service';
+import type { FopPaymentService } from '../../../src/modules/miniapp/fop-payment.service';
 import { MiniappController } from '../../../src/modules/miniapp/miniapp.controller';
 import type {
   CreateMiniappOrderDto,
@@ -59,6 +60,7 @@ describe('MiniappController', () => {
   };
   const directOrders = {};
   const pendingOrders = { submit: jest.fn() };
+  const fopPayments = { access: jest.fn(), assertAllowed: jest.fn() };
   const controller = new MiniappController(
     requests as unknown as RequestCreateService,
     finance as unknown as FinanceClient,
@@ -67,6 +69,7 @@ describe('MiniappController', () => {
     completion as unknown as RequestCompletionService,
     directOrders as unknown as DirectOrdersService,
     pendingOrders as unknown as PendingOrdersService,
+    fopPayments as unknown as FopPaymentService,
   );
 
   beforeEach(() => {
@@ -514,6 +517,68 @@ describe('MiniappController', () => {
     const planPassed = () => pendingOrders.submit.mock.calls[0] as [Manager, OrderPlan];
 
     beforeEach(() => pendingOrders.submit.mockResolvedValue(answer));
+
+    describe('fop_payment', () => {
+      const payment = {
+        kind: 'fop_payment' as const,
+        orderNumber: ' 0000-078381 ',
+        amount: '1999.50',
+        fop: ' ФОП Гук В.С ',
+        officialDocs: true,
+        comment: ' терміново ',
+        ...when,
+      };
+
+      it('should check the right of the project and pass the plan', async () => {
+        await expect(send(payment)).resolves.toBe(answer);
+
+        const [, order] = planPassed();
+        expect(order).toEqual({
+          kind: 'fop_payment',
+          plan: {
+            number: '0000-078381',
+            amount: new Prisma.Decimal('1999.50'),
+            fop: 'ФОП Гук В.С',
+            officialDocs: true,
+            paidAt,
+            comment: 'терміново',
+            warnings: [],
+          },
+        });
+        expect(fopPayments.assertAllowed).toHaveBeenCalledWith(manager, order.plan);
+      });
+
+      it('should not send the card when the project has no right', async () => {
+        fopPayments.assertAllowed.mockRejectedValue(
+          new ApiError(403, 'fop-payment-forbidden', 'запит'),
+        );
+
+        await expect(failure(send(payment))).resolves.toMatchObject({ status: 403 });
+        expect(pendingOrders.submit).not.toHaveBeenCalled();
+      });
+
+      it.each([
+        ['no time', { time: undefined }, 'Вкажіть дату й час оплати.'],
+        ['no FOP', { fop: ' ' }, 'Оберіть ФОП чи ТОВ.'],
+        [
+          'no answer on documents',
+          { officialDocs: undefined },
+          'Вкажіть, чи потрібні офіційні документи.',
+        ],
+      ])('should refuse %s', async (_case, change, message) => {
+        await expect(failure(send({ ...payment, ...change }))).resolves.toMatchObject({
+          status: 400,
+          message,
+        });
+      });
+    });
+
+    it('should tell the form whether the manager may send a payment without a request', async () => {
+      const access = { allowed: true, maxAmount: '2000.00', fops: [] };
+      fopPayments.access.mockResolvedValue(access);
+
+      await expect(controller.fopPayment(manager)).resolves.toBe(access);
+    });
 
     describe('kit', () => {
       const kit = {

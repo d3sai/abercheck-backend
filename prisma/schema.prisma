@@ -35,11 +35,30 @@ enum Currency {
   @@map("currency")
 }
 
+enum OrderChannel {
+  OUR_ACCOUNT
+  REQUISITES
+  FOREIGN_FOP
+  MINUS
+  CASH
+  KIT
+  FOREIGN
+
+  @@map("order_channel")
+}
+
 enum MatchType {
   MATCHED_BY_PROVIDER
   MANUAL
 
   @@map("match_type")
+}
+
+enum PaymentHoldReason {
+  ORDER_CLOSED
+  DATE_IN_PURPOSE
+
+  @@map("payment_hold_reason")
 }
 
 enum RefundType {
@@ -85,37 +104,39 @@ model Manager {
 }
 
 model Order {
-  id              Int         @id @default(autoincrement())
-  orderNumber     String      @unique @map("order_number")
-  baseNumber      String      @map("base_number")
-  clientName      String      @map("client_name")
-  amountDue       Decimal     @map("amount_due") @db.Decimal(14, 2)
-  currency        Currency    @default(UAH)
-  exchangeRate    Decimal?    @map("exchange_rate") @db.Decimal(8, 4)
+  id              Int          @id @default(autoincrement())
+  orderNumber     String       @unique @map("order_number")
+  baseNumber      String       @map("base_number")
+  clientName      String       @map("client_name")
+  amountDue       Decimal      @map("amount_due") @db.Decimal(14, 2)
+  currency        Currency     @default(UAH)
+  exchangeRate    Decimal?     @map("exchange_rate") @db.Decimal(8, 4)
   comment         String?
   // Retired: was free text for a "payment to other requisites" order type. No longer written by the
   // app; kept only because it may already exist as a column in some environments. See OrderRequisite.
   requisites      String?
-  orderType       OrderType   @default(REGULAR) @map("order_type")
+  orderType       OrderType    @default(REGULAR) @map("order_type")
+  channel         OrderChannel @default(OUR_ACCOUNT)
   // When the client paid (empty until known; the first payment that arrives fills it in); minus closing
   // only: which of our FOPs received it, the period the debt was calculated for, and the reconciliation
   // spreadsheet.
-  paidAt          DateTime?   @map("paid_at") @db.Timestamptz(3)
-  ourFop          String?     @map("our_fop")
+  paidAt          DateTime?    @map("paid_at") @db.Timestamptz(3)
+  ourFop          String?      @map("our_fop")
   period          String?
-  sheetUrl        String?     @map("sheet_url")
-  status          OrderStatus @default(AWAITING_PAYMENT)
-  managerId       Int         @map("manager_id")
+  sheetUrl        String?      @map("sheet_url")
+  status          OrderStatus  @default(AWAITING_PAYMENT)
+  managerId       Int          @map("manager_id")
   // The "new order" message in the admin chat, kept so it can be removed along with the order.
-  adminMessageId  Int?        @map("admin_message_id")
-  verifiedAt      DateTime?   @map("verified_at") @db.Timestamptz(3)
-  verifiedByName  String?     @map("verified_by_name")
+  adminMessageId  Int?         @map("admin_message_id")
+  verifiedAt      DateTime?    @map("verified_at") @db.Timestamptz(3)
+  verifiedByName  String?      @map("verified_by_name")
   problem         String?
-  problemAt       DateTime?   @map("problem_at") @db.Timestamptz(3)
-  problemByName   String?     @map("problem_by_name")
-  verifyMessageId Int?        @map("verify_message_id")
-  createdAt       DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt       DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
+  problemAt       DateTime?    @map("problem_at") @db.Timestamptz(3)
+  problemByName   String?      @map("problem_by_name")
+  managerActedAt  DateTime?    @map("manager_acted_at") @db.Timestamptz(3)
+  verifyMessageId Int?         @map("verify_message_id")
+  createdAt       DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   manager        Manager             @relation(fields: [managerId], references: [id], onDelete: Restrict)
   payments       Payment[]
@@ -127,6 +148,8 @@ model Order {
   @@index([status])
   @@index([managerId])
   @@index([baseNumber])
+  @@index([channel, createdAt])
+  @@index([channel, status, paidAt])
   @@map("orders")
 }
 
@@ -153,18 +176,24 @@ model OrderRequisite {
 }
 
 model Payment {
-  id                    Int       @id @default(autoincrement())
-  externalTransactionId String    @unique @map("external_transaction_id")
-  amount                Decimal   @db.Decimal(14, 2)
-  currency              Currency  @default(UAH)
-  payerName             String?   @map("payer_name")
-  receivingAccount      String?   @map("receiving_account")
-  purposeText           String?   @map("purpose_text")
-  paidAt                DateTime  @map("paid_at") @db.Timestamptz(3)
-  reportedOrderNumber   String?   @map("reported_order_number")
-  orderId               Int?      @map("order_id")
-  matchType             MatchType @map("match_type")
-  createdAt             DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  id                    Int                @id @default(autoincrement())
+  externalTransactionId String             @unique @map("external_transaction_id")
+  amount                Decimal            @db.Decimal(14, 2)
+  currency              Currency           @default(UAH)
+  payerName             String?            @map("payer_name")
+  receivingAccount      String?            @map("receiving_account")
+  purposeText           String?            @map("purpose_text")
+  paidAt                DateTime           @map("paid_at") @db.Timestamptz(3)
+  reportedOrderNumber   String?            @map("reported_order_number")
+  orderId               Int?               @map("order_id")
+  matchType             MatchType          @map("match_type")
+  holdReason            PaymentHoldReason? @map("hold_reason")
+  dismissedAt           DateTime?          @map("dismissed_at") @db.Timestamptz(3)
+  dismissedByName       String?            @map("dismissed_by_name")
+  dismissReason         String?            @map("dismiss_reason")
+  reviewedAt            DateTime?          @map("reviewed_at") @db.Timestamptz(3)
+  reviewedByName        String?            @map("reviewed_by_name")
+  createdAt             DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
 
   order Order? @relation(fields: [orderId], references: [id], onDelete: Restrict)
 

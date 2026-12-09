@@ -49,6 +49,7 @@ import {
 import { financeError, notFound } from './miniapp.errors';
 import { PendingOrdersService } from './pending-orders.service';
 import { type CompletionResult, RequestCompletionService } from './request-completion.service';
+import { type FopPaymentAccess, FopPaymentService } from './fop-payment.service';
 
 interface RequestResponse {
   request: FinanceRequestView;
@@ -102,6 +103,7 @@ export class MiniappController {
     private readonly completion: RequestCompletionService,
     private readonly directOrders: DirectOrdersService,
     private readonly pendingOrders: PendingOrdersService,
+    private readonly fopPayments: FopPaymentService,
   ) {}
 
   @Post('requests')
@@ -129,7 +131,15 @@ export class MiniappController {
     @MiniappManager() manager: Manager,
     @Body() dto: CreateMiniappOrderDto,
   ): Promise<DirectOrdersResult> {
-    return this.pendingOrders.submit(manager, toOrderPlan(dto));
+    const order = toOrderPlan(dto);
+    if (order.kind === 'fop_payment') await this.fopPayments.assertAllowed(manager, order.plan);
+    return this.pendingOrders.submit(manager, order);
+  }
+
+  /** Whether the form offers «Скидання оплати» to this manager, with the cap and the project's FOPs. */
+  @Get('fop-payment')
+  fopPayment(@MiniappManager() manager: Manager): Promise<FopPaymentAccess> {
+    return this.fopPayments.access(manager);
   }
 
   @Get('orders/:number')

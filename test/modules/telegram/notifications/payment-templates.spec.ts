@@ -6,7 +6,9 @@ import {
   OrderStatus,
   OrderType,
   type Payment,
+  PaymentHoldReason,
   Prisma,
+  OrderChannel,
 } from '../../../../src/generated/prisma/client';
 import {
   adminPaymentMessage,
@@ -40,6 +42,8 @@ const order = (status: OrderStatus): Order => ({
   problemByName: null,
   verifyMessageId: null,
   orderType: OrderType.REGULAR,
+  channel: OrderChannel.OUR_ACCOUNT,
+  managerActedAt: null,
   status,
   managerId: 1,
   createdAt: new Date(),
@@ -63,6 +67,12 @@ const payment = (
   reportedOrderNumber: '0000-066717',
   orderId: 1,
   matchType: MatchType.MATCHED_BY_PROVIDER,
+  holdReason: null,
+  dismissedAt: null,
+  dismissedByName: null,
+  dismissReason: null,
+  reviewedAt: null,
+  reviewedByName: null,
   createdAt: new Date(),
 });
 
@@ -173,6 +183,41 @@ describe('admin messages', () => {
         '🔎 Не вдалося автоматично визначити замовлення. Платіж #42.',
       ].join('\n'),
     );
+  });
+
+  it('should say the order is closed for a payment held as ORDER_CLOSED', () => {
+    expect(
+      unknownPaymentMessage({
+        ...tov,
+        id: 42,
+        orderId: null,
+        reportedOrderNumber: '0000-066717',
+        holdReason: PaymentHoldReason.ORDER_CLOSED,
+      }),
+    ).toContain('Вказаний номер: 0000-066717 (замовлення вже оплачене або скасоване — перевірте)');
+  });
+
+  it('should present a held payment as questionable, not as unknown', () => {
+    const text = unknownPaymentMessage({
+      ...tov,
+      id: 42,
+      orderId: null,
+      holdReason: PaymentHoldReason.ORDER_CLOSED,
+    });
+    expect(text.split('\n')[0]).toBe('⚠️ <b>Платіж під питанням</b>');
+    expect(text.split('\n').at(-1)).toBe('🔎 Автоматично не прикріплено, перевірте. Платіж #42.');
+  });
+
+  it('should say the number looks like a date for a payment held as DATE_IN_PURPOSE', () => {
+    expect(
+      unknownPaymentMessage({
+        ...tov,
+        id: 42,
+        orderId: null,
+        reportedOrderNumber: '0000-031126',
+        holdReason: PaymentHoldReason.DATE_IN_PURPOSE,
+      }),
+    ).toContain('Вказаний номер: 0000-031126 (схоже на дату з призначення — перевірте)');
   });
 });
 

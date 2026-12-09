@@ -1,6 +1,6 @@
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Test } from '@nestjs/testing';
-import { Currency, OrderStatus, Prisma } from '../../../src/generated/prisma/client';
+import { Currency, OrderChannel, OrderStatus, Prisma } from '../../../src/generated/prisma/client';
 import { PrismaService } from '../../../src/common/prisma/prisma.service';
 import type { CreateOrderDto } from '../../../src/modules/orders/dto/create-order.dto';
 import { OrderEvents } from '../../../src/modules/orders/order.events';
@@ -53,6 +53,8 @@ describe('OrdersService', () => {
     orderAmountChange: { create: jest.fn() },
   };
   const $transaction = jest.fn<Promise<unknown>, [(client: typeof tx) => Promise<unknown>]>();
+  const $executeRaw = jest.fn();
+  const actedOn = () => $executeRaw.mock.calls.map((call: unknown[]) => call.slice(2));
   const events = { emit: jest.fn() };
   let service: OrdersService;
 
@@ -73,7 +75,10 @@ describe('OrdersService', () => {
     const moduleRef = await Test.createTestingModule({
       providers: [
         OrdersService,
-        { provide: PrismaService, useValue: { order, payment, refund, $transaction } },
+        {
+          provide: PrismaService,
+          useValue: { order, payment, refund, $transaction, $executeRaw },
+        },
         { provide: EventEmitter2, useValue: events },
       ],
     }).compile();
@@ -109,7 +114,29 @@ describe('OrdersService', () => {
       await service.create(7, dto);
 
       expect(tx.order.create).toHaveBeenCalledWith({
-        data: { ...dto, orderNumber: 'ЗН-000123', baseNumber: 'ЗН-000123', managerId: 7 },
+        data: {
+          ...dto,
+          channel: OrderChannel.OUR_ACCOUNT,
+          orderNumber: 'ЗН-000123',
+          baseNumber: 'ЗН-000123',
+          managerId: 7,
+        },
+      });
+    });
+
+    it('should classify the order by its payment channel', async () => {
+      await service.create(7, { ...dto, clientName: 'Оплата готівкою' });
+
+      expect(tx.order.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({ channel: OrderChannel.CASH }) as unknown,
+      });
+    });
+
+    it('should keep the channel the caller knows better', async () => {
+      await service.create(7, { ...dto, channel: OrderChannel.FOREIGN_FOP });
+
+      expect(tx.order.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({ channel: OrderChannel.FOREIGN_FOP }) as unknown,
       });
     });
 
@@ -146,7 +173,13 @@ describe('OrdersService', () => {
       await service.create(7, { ...dto, orderNumber: '№А 0000-066717' });
 
       expect(tx.order.create).toHaveBeenCalledWith({
-        data: { ...dto, orderNumber: '0000-066717', baseNumber: '0000-066717', managerId: 7 },
+        data: {
+          ...dto,
+          channel: OrderChannel.OUR_ACCOUNT,
+          orderNumber: '0000-066717',
+          baseNumber: '0000-066717',
+          managerId: 7,
+        },
       });
     });
 
@@ -206,6 +239,7 @@ describe('OrdersService', () => {
         expect(tx.order.create).toHaveBeenCalledWith({
           data: {
             ...dto,
+            channel: OrderChannel.OUR_ACCOUNT,
             orderNumber: '0000-066717(2)',
             baseNumber: '0000-066717',
             managerId: 7,
@@ -321,6 +355,7 @@ describe('OrdersService', () => {
           orderNumber: '0000-068772',
           baseNumber: '0000-068772',
           clientName: 'Гук Віктор Степанович ФОП',
+          channel: OrderChannel.OUR_ACCOUNT,
           amountDue: '335.58',
           exchangeRate: '44.9',
           comment: 'весь текст',
@@ -341,6 +376,17 @@ describe('OrdersService', () => {
           baseNumber: '0000-068772',
         }) as unknown,
       });
+    });
+
+    it('should give every order of the group the channel the caller passed', async () => {
+      await service.createGroup(7, items, { ...common, channel: OrderChannel.FOREIGN_FOP });
+
+      expect(tx.order.create).toHaveBeenCalledTimes(3);
+      for (const index of [1, 2, 3]) {
+        expect(tx.order.create).toHaveBeenNthCalledWith(index, {
+          data: expect.objectContaining({ channel: OrderChannel.FOREIGN_FOP }) as unknown,
+        });
+      }
     });
 
     it('should create nothing when one of the numbers is already taken', async () => {
@@ -587,6 +633,24 @@ describe('OrdersService', () => {
     });
   });
 
+  describe('remembering that someone fixed the order', () => {
+    it('should stamp the group when the date of payment is set', async () => {
+      order.updateMany.mockResolvedValue({ count: 2 });
+
+      await service.setPaidAt([3, 4], new Date('2026-11-04T12:30:00.000Z'));
+
+      expect(actedOn()).toEqual([[[3, 4]]]);
+    });
+
+    it('should stamp the group when a field is edited', async () => {
+      order.update.mockResolvedValue({ id: 9, comment: 'x' });
+
+      await service.update('0000-066717', { comment: 'x' }, admin);
+
+      expect(actedOn()).toEqual([[[9]]]);
+    });
+  });
+
   describe('fillPaidAt', () => {
     it('should stamp the date only on the orders that have none', async () => {
       const paidAt = new Date('2026-11-04T12:30:00.000Z');
@@ -732,6 +796,17 @@ describe('OrdersService', () => {
         where: { id: 1 },
         data: { status: OrderStatus.PARTIALLY_PAID },
       });
+    });
+
+    it('should stamp the group as fixed when the amount is corrected too', async () => {
+      const only = part(1, '0000-066717', '100');
+      tx.order.findUnique.mockResolvedValue(only);
+      tx.order.findMany.mockResolvedValue([only]);
+      paidSoFar('100');
+
+      await service.update('0000-066717', { amountDue: '150' }, admin);
+
+      expect(actedOn()).toEqual([[[1]]]);
     });
 
     it('should re-evaluate every part of the number when one of them changes', async () => {

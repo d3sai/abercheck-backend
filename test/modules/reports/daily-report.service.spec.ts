@@ -52,7 +52,12 @@ describe('DailyReportService', () => {
 
     expect(prisma.payment.findMany).toHaveBeenCalledWith({
       where: { paidAt: { gte: dayStart, lt: new Date('2026-09-03T21:00:00Z') } },
-      select: { amount: true, currency: true, order: { select: { status: true } } },
+      select: {
+        amount: true,
+        currency: true,
+        dismissedAt: true,
+        order: { select: { status: true } },
+      },
     });
     expect(report.paymentsCount).toBe(5);
     expect(report.totalAmount.toFixed(2)).toBe('9708.41');
@@ -63,6 +68,20 @@ describe('DailyReportService', () => {
       UNMATCHED: 1,
     });
     expect(report.refundsCount).toBe(1);
+  });
+
+  it('should not call a payment set aside as not ours unknown, but keep its money', async () => {
+    prisma.payment.findMany.mockResolvedValue([
+      { amount: d('600'), currency: Currency.UAH, order: null, dismissedAt: new Date() },
+      { amount: d('50'), currency: Currency.UAH, order: null, dismissedAt: null },
+    ]);
+    prisma.refund.findMany.mockResolvedValue([]);
+
+    const report = await service.build(dayStart);
+
+    expect(report.paymentsCount).toBe(2);
+    expect(report.totalAmount.toFixed(2)).toBe('650.00');
+    expect(report.byBucket.UNMATCHED).toBe(1);
   });
 
   it('should keep dollars out of the hryvnia totals and report them on their own', async () => {

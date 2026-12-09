@@ -28,12 +28,12 @@ describe('PaymentsService.findUnmatchedPage', () => {
     await service.findUnmatchedPage({ skip: 20, take: 10 });
 
     expect(payment.findMany).toHaveBeenCalledWith({
-      where: { orderId: null },
+      where: { orderId: null, dismissedAt: null },
       orderBy: [{ paidAt: 'desc' }, { id: 'desc' }],
       skip: 20,
       take: 10,
     });
-    expect(payment.count).toHaveBeenCalledWith({ where: { orderId: null } });
+    expect(payment.count).toHaveBeenCalledWith({ where: { orderId: null, dismissedAt: null } });
   });
 
   it('should search by payer, purpose and reported order number', async () => {
@@ -42,6 +42,7 @@ describe('PaymentsService.findUnmatchedPage', () => {
     expect(payment.count).toHaveBeenCalledWith({
       where: {
         orderId: null,
+        dismissedAt: null,
         OR: [
           { payerName: { contains: 'Сидоренко', mode: 'insensitive' } },
           { purposeText: { contains: 'Сидоренко', mode: 'insensitive' } },
@@ -56,5 +57,24 @@ describe('PaymentsService.findUnmatchedPage', () => {
 
     const [{ where }] = payment.count.mock.calls[0] as [{ where: { OR: object[] } }];
     expect(where.OR).toContainEqual({ amount: new Prisma.Decimal('2544.09') });
+  });
+
+  it('should search every payment of a period when asked for all of them', async () => {
+    const from = new Date('2026-12-01T00:00:00+02:00');
+    const to = new Date('2026-12-08T00:00:00+02:00');
+
+    await service.findPage({
+      text: 'Сидоренко',
+      from,
+      to,
+      unmatchedOnly: false,
+      skip: 0,
+      take: 10,
+    });
+
+    const where = (payment.findMany.mock.calls[0] as [{ where: object }])[0].where;
+    expect(where).toMatchObject({ paidAt: { gte: from, lt: to } });
+    expect(where).not.toHaveProperty('orderId');
+    expect(where).not.toHaveProperty('dismissedAt');
   });
 });

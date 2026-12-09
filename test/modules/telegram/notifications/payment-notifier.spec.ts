@@ -5,6 +5,7 @@ import {
   OrderStatus,
   OrderType,
   Prisma,
+  OrderChannel,
 } from '../../../../src/generated/prisma/client';
 import type { PaymentRecorded } from '../../../../src/modules/payments/payment-ingestion.types';
 import { PrismaService } from '../../../../src/common/prisma/prisma.service';
@@ -31,6 +32,12 @@ describe('PaymentNotifier', () => {
     reportedOrderNumber: '0000-066717',
     orderId: 1,
     matchType: MatchType.MATCHED_BY_PROVIDER,
+    holdReason: null,
+    dismissedAt: null,
+    dismissedByName: null,
+    dismissReason: null,
+    reviewedAt: null,
+    reviewedByName: null,
     createdAt: new Date(),
   };
   const event = (status: OrderStatus, amountPaid = '3614.32'): PaymentRecorded => ({
@@ -60,6 +67,8 @@ describe('PaymentNotifier', () => {
       problemByName: null,
       verifyMessageId: null,
       orderType: OrderType.REGULAR,
+      channel: OrderChannel.OUR_ACCOUNT,
+      managerActedAt: null,
       status,
       managerId: 7,
       createdAt: new Date(),

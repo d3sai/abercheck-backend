@@ -4,6 +4,7 @@ import {
   Currency,
   type Manager,
   type Order,
+  type OrderChannel,
   OrderType,
   type OrderStatus,
   type Payment,
@@ -20,6 +21,7 @@ import {
   groupNetPaid,
   lockGroup,
   lockOrderByNumber,
+  markManagerActed,
   resolveBaseNumber,
   syncGroupStatus,
 } from './order-ledger';
@@ -37,6 +39,7 @@ import {
   OrderNotFoundError,
   OrderNumberTakenError,
 } from './orders.errors';
+import { channelOf } from './order-channel';
 
 export interface OrderFilter {
   managerId?: number;
@@ -77,6 +80,7 @@ export interface OrderGroupView {
 }
 
 export interface ClosingDetails {
+  channel?: OrderChannel;
   paidAt?: Date;
   ourFop?: string;
   period?: string;
@@ -132,7 +136,13 @@ export class OrdersService {
         }
         const orderNumber = partNumber(baseNumber, nextPartIndex(parts));
         const created = await tx.order.create({
-          data: { ...dto, orderNumber, baseNumber, managerId },
+          data: {
+            ...dto,
+            channel: dto.channel ?? channelOf(dto),
+            orderNumber,
+            baseNumber,
+            managerId,
+          },
         });
         if (parts.length === 0) {
           return created;
@@ -162,6 +172,7 @@ export class OrdersService {
       exchangeRate?: string;
       comment?: string;
       paidAt?: Date;
+      channel?: OrderChannel;
     },
     options?: { notify?: boolean },
   ): Promise<Order[]> {
@@ -190,6 +201,8 @@ export class OrdersService {
                 orderNumber: numbers[index]!,
                 baseNumber,
                 clientName: item.clientName ?? common.clientName,
+                channel:
+                  common.channel ?? channelOf({ clientName: item.clientName ?? common.clientName }),
                 amountDue: item.amountDue,
                 currency: common.currency,
                 exchangeRate: item.exchangeRate ?? common.exchangeRate,
@@ -286,6 +299,7 @@ export class OrdersService {
   /** The client paid: stamps the date on every order of `ids`. */
   async setPaidAt(ids: number[], paidAt: Date): Promise<void> {
     await this.prisma.order.updateMany({ where: { id: { in: ids } }, data: { paidAt } });
+    await markManagerActed(this.prisma, ids);
   }
 
   /** The first payment dates the orders: later ones leave it as it is. */
@@ -407,7 +421,9 @@ export class OrdersService {
     const { amountDue } = dto;
     if (amountDue === undefined) {
       try {
-        return await this.prisma.order.update({ where: { orderNumber }, data: dto });
+        const updated = await this.prisma.order.update({ where: { orderNumber }, data: dto });
+        await markManagerActed(this.prisma, [updated.id]);
+        return updated;
       } catch (error) {
         if (isRecordNotFound(error)) {
           throw new OrderNotFoundError(orderNumber);
@@ -416,7 +432,7 @@ export class OrdersService {
       }
     }
 
-    return this.prisma.$transaction(async (tx) => {
+    const changed = await this.prisma.$transaction(async (tx) => {
       const order = await lockOrderByNumber(tx, orderNumber);
       if (!order) {
         throw new OrderNotFoundError(orderNumber);
@@ -446,6 +462,8 @@ export class OrdersService {
       );
       return synced.parts.find((part) => part.id === updated.id) ?? updated;
     });
+    await markManagerActed(this.prisma, [changed.id]);
+    return changed;
   }
 
   private async loadGroups(baseNumbers: string[]): Promise<Map<string, LoadedGroup>> {

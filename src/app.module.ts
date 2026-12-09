@@ -5,6 +5,7 @@ import { ScheduleModule } from '@nestjs/schedule';
 import { AdminOrdersModule } from './modules/admin-orders/admin-orders.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { CabinetModule } from './modules/cabinet/cabinet.module';
+import { FinanceCenterModule } from './modules/finance-center/finance-center.module';
 import { validateEnv } from './common/config/env.validation';
 import { FinanceSyncModule } from './modules/finance-sync/finance-sync.module';
 import { HealthModule } from './modules/health/health.module';
@@ -31,6 +32,7 @@ import { TelegramModule } from './modules/telegram/telegram.module';
     OrdersModule,
     PaymentsModule,
     TelegramModule,
+    FinanceCenterModule, // after FinanceSyncModule: it imports TelegramModule (test/app)
   ],
 })
 export class AppModule {}

@@ -3,12 +3,53 @@ import { Prisma } from '../../../src/generated/prisma/client';
 import { RequisitesService } from '../../../src/modules/requisites/requisites.service';
 
 describe('RequisitesService', () => {
-  const orderRequisite = { create: jest.fn(), findMany: jest.fn(), aggregate: jest.fn() };
+  const orderRequisite = {
+    create: jest.fn(),
+    findMany: jest.fn(),
+    aggregate: jest.fn(),
+    update: jest.fn(),
+  };
   const order = { aggregate: jest.fn() };
-  const prisma = { orderRequisite, order };
+  const $executeRaw = jest.fn();
+  const $transaction = jest.fn((operations: unknown[]) => Promise.all(operations));
+  const prisma = { orderRequisite, order, $executeRaw, $transaction };
   const service = new RequisitesService(prisma as unknown as PrismaService);
 
   afterEach(() => jest.resetAllMocks());
+
+  describe('remembering that someone fixed the order', () => {
+    it('should stamp the order when payments are added', async () => {
+      orderRequisite.create.mockResolvedValue({ id: 1, orderId: 5 });
+
+      await service.addMany(5, [{ payerName: 'X', account: null, amount: '1.00', paidAt: null }], {
+        telegramId: 1n,
+        name: 'Уляна',
+      });
+
+      expect($executeRaw.mock.calls.map((call: unknown[]) => call.slice(2))).toEqual([[[5]]]);
+    });
+
+    it('should keep the saved payments when the stamp fails', async () => {
+      orderRequisite.create.mockResolvedValue({ id: 1, orderId: 5 });
+      $executeRaw.mockRejectedValue(new Error('db hiccup'));
+
+      await expect(
+        service.addMany(5, [{ payerName: 'X', account: null, amount: '1.00', paidAt: null }], {
+          telegramId: 1n,
+          name: 'Уляна',
+        }),
+      ).resolves.toHaveLength(1);
+    });
+
+    it('should stamp the orders whose payment times are corrected', async () => {
+      orderRequisite.update.mockResolvedValue({ id: 1, orderId: 6 });
+      $transaction.mockImplementation((operations: unknown[]) => Promise.all(operations));
+
+      await service.setPaidAt([{ id: 1, paidAt: new Date('2026-11-04T12:30:00Z') }]);
+
+      expect($executeRaw.mock.calls.map((call: unknown[]) => call.slice(2))).toEqual([[[6]]]);
+    });
+  });
 
   describe('addMany', () => {
     it('should create one row per item, in order, stamped with who added them', async () => {
