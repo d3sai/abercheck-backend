@@ -163,6 +163,7 @@ export async function loadAttention(
         channel: { in: channels },
         verifiedAt: null,
         OR: [{ problem: null }, { managerActedAt: { gt: problemAt } }],
+        NOT: { channel: Channel.FOREIGN_FOP, paidAt: null },
       }),
     ),
   ]);

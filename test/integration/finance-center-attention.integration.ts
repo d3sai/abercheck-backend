@@ -249,6 +249,15 @@ describe('FinanceCenterService.attention (integration)', () => {
     expect(ids(all.awaitingBank.items)).toContain(stale.id);
   });
 
+  it('should wait for «Оплачено» before a foreign FOP order needs reconciling', async () => {
+    const unpaid = await order({ channel: OrderChannel.FOREIGN_FOP });
+    const paid = await order({ channel: OrderChannel.FOREIGN_FOP, paidAt: ago(1) });
+
+    const requisites = group(await center.attention(now), 'requisites');
+    expect(ids(requisites.items)).not.toContain(unpaid.id);
+    expect(ids(requisites.items)).toContain(paid.id);
+  });
+
   it('should show the oldest debts on request and say how many did not fit', async () => {
     const stamp = Date.now();
     await ctx.prisma.order.createMany({
