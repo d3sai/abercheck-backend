@@ -14,7 +14,15 @@ export class PaymentsSearchQueryDto extends SearchPageQueryDto {
   to?: string;
 }
 
-const GROUP_KEYS: GroupKey[] = ['requisites', 'cash', 'kit', 'foreign', 'waiting', 'old'];
+const GROUP_KEYS: GroupKey[] = [
+  'requisites',
+  'cash',
+  'kit',
+  'foreign',
+  'waiting',
+  'awaiting',
+  'old',
+];
 
 export class AttentionQueryDto {
   @IsOptional()

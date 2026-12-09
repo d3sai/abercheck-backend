@@ -20,7 +20,7 @@ const WINDOW_DAYS = 14;
 const OLD_ORDER_DAYS = 30;
 const LIMIT = 200;
 
-export type GroupKey = 'requisites' | 'cash' | 'kit' | 'foreign' | 'waiting' | 'old';
+export type GroupKey = 'requisites' | 'cash' | 'kit' | 'foreign' | 'waiting' | 'awaiting' | 'old';
 
 export interface AttentionOrder {
   id: number;
@@ -64,7 +64,7 @@ export interface OldMatch extends PaymentView {
 export interface FinanceAttention {
   myTurn: OrderGroup[];
   waitingManager: OrderGroup;
-  awaitingBank: { items: AttentionOrder[]; total: number };
+  awaitingBank: { items: AttentionOrder[]; olderCount: number };
   oldOrders: { items: OldMatch[]; olderCount: number };
   questionable: { items: QuestionablePayment[]; total: number };
   problemCodes: { code: ProblemCode; label: string }[];
@@ -172,10 +172,11 @@ export async function loadAttention(
   };
   const questionableWhere: Prisma.PaymentWhereInput = { orderId: null, dismissedAt: null };
 
+  const awaitingWindow = older === 'awaiting' ? {} : { paidAt: { gte: windowStart } };
   const [
     waitingManager,
     awaitingItems,
-    awaitingTotal,
+    awaitingOlder,
     questionableItems,
     questionableTotal,
     oldOrders,
@@ -187,12 +188,14 @@ export async function loadAttention(
       OR: [{ managerActedAt: null }, { managerActedAt: { lte: problemAt } }],
     }),
     prisma.order.findMany({
-      where: awaitingWhere,
+      where: { ...awaitingWhere, ...awaitingWindow },
       select: ORDER_SELECT,
       orderBy: [{ paidAt: 'desc' }, { id: 'desc' }],
       take: LIMIT,
     }),
-    prisma.order.count({ where: awaitingWhere }),
+    older === 'awaiting'
+      ? 0
+      : prisma.order.count({ where: { ...awaitingWhere, paidAt: { lt: windowStart } } }),
     prisma.payment.findMany({
       where: questionableWhere,
       orderBy: [{ paidAt: 'desc' }, { id: 'desc' }],
@@ -205,7 +208,7 @@ export async function loadAttention(
   return {
     myTurn,
     waitingManager,
-    awaitingBank: { items: awaitingItems.map(toAttentionOrder), total: awaitingTotal },
+    awaitingBank: { items: awaitingItems.map(toAttentionOrder), olderCount: awaitingOlder },
     oldOrders,
     questionable: {
       items: await withSuggestions(prisma, questionableItems),

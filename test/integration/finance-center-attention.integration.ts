@@ -234,4 +234,18 @@ describe('FinanceCenterService.attention (integration)', () => {
     const attention = await center.attention(now);
     expect(ids(attention.questionable.items)).toContain(fresh.id);
   });
+
+  it('should keep 14 days of orders awaiting the bank and count the older ones', async () => {
+    const before = await center.attention(now);
+    const fresh = await order({ channel: OrderChannel.OUR_ACCOUNT, paidAt: ago(2) });
+    const stale = await order({ channel: OrderChannel.OUR_ACCOUNT, paidAt: ago(20) });
+
+    const after = await center.attention(now);
+    expect(ids(after.awaitingBank.items)).toContain(fresh.id);
+    expect(ids(after.awaitingBank.items)).not.toContain(stale.id);
+    expect(after.awaitingBank.olderCount - before.awaitingBank.olderCount).toBe(1);
+
+    const all = await center.attention(now, 'awaiting');
+    expect(ids(all.awaitingBank.items)).toContain(stale.id);
+  });
 });
