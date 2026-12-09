@@ -11,9 +11,15 @@ export const VERIFY_CHANNELS: OrderChannel[] = [
   OrderChannel.MINUS,
   OrderChannel.CASH,
   OrderChannel.KIT,
+  OrderChannel.FOREIGN,
 ];
 
-export const BANK_CHANNELS: OrderChannel[] = [OrderChannel.OUR_ACCOUNT, OrderChannel.FOREIGN];
+export const BANK_CHANNELS: OrderChannel[] = [OrderChannel.OUR_ACCOUNT];
+
+/** Reconciled by the financier and never paid through the payments API; cash is recorded there too. */
+export const NEVER_PAID_BY_API: OrderChannel[] = VERIFY_CHANNELS.filter(
+  (channel) => channel !== OrderChannel.CASH,
+);
 
 const BY_LABEL: Record<string, OrderChannel> = {
   [CASH_LABEL]: OrderChannel.CASH,

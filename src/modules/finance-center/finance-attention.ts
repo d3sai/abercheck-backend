@@ -9,7 +9,6 @@ import {
   type Prisma,
 } from '../../generated/prisma/client';
 import { type PaymentView, toPaymentView } from '../cabinet/cabinet.views';
-import { UNPAID_STATUSES } from '../orders/order-status';
 import {
   PROBLEMS,
   type ProblemCode,
@@ -125,6 +124,7 @@ const MY_TURN: { key: GroupKey; title: string; channels: OrderChannel[] }[] = [
   },
   { key: 'cash', title: 'Готівка', channels: [Channel.CASH] },
   { key: 'kit', title: 'Оплата на Кит', channels: [Channel.KIT] },
+  { key: 'foreign', title: 'Оплата закордонного замовлення', channels: [Channel.FOREIGN] },
 ];
 
 export async function loadAttention(
@@ -163,10 +163,6 @@ export async function loadAttention(
         OR: [{ problem: null }, { managerActedAt: { gt: problemAt } }],
       }),
     ),
-    orderGroup('foreign', 'Оплата закордонного замовлення', {
-      channel: Channel.FOREIGN,
-      status: { in: UNPAID_STATUSES },
-    }),
   ]);
 
   const awaitingWhere: Prisma.OrderWhereInput = {

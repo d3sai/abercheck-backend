@@ -1,6 +1,6 @@
 import { type Order, OrderStatus, PaymentHoldReason } from '../../generated/prisma/client';
 import { liveParts, pickAnchor } from '../orders/order-group';
-import { VERIFY_CHANNELS } from '../orders/order-channel';
+import { NEVER_PAID_BY_API } from '../orders/order-channel';
 import { normalizeBaseNumber } from '../orders/order-number';
 
 const DATE = /(?<!\d)(\d{1,2})[./-](\d{1,2})[./-](\d{4}|\d{2})(?!\d)/g;
@@ -27,7 +27,7 @@ export function numberLooksLikeDate(
 
 const isClosed = (anchor: Pick<Order, 'status' | 'channel' | 'verifiedAt'>): boolean =>
   CLOSED.includes(anchor.status) ||
-  (VERIFY_CHANNELS.includes(anchor.channel) && anchor.verifiedAt !== null);
+  (NEVER_PAID_BY_API.includes(anchor.channel) && anchor.verifiedAt !== null);
 
 export function holdReasonFor(
   parts: Pick<Order, 'status' | 'channel' | 'verifiedAt'>[],

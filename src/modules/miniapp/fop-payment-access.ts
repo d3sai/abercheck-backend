@@ -1,10 +1,11 @@
 import { Prisma } from '../../generated/prisma/client';
 
+// keys are the project names in finance (users.assigned_project, fop_data.project), lower-cased
 const RULES: Record<string, string | null> = {
-  авардер: null,
-  абтайм: null,
-  'абертайм розетка': null,
-  абертайм: '2000.00',
+  awarder: null,
+  abtime: null,
+  'abertime rozetka': null,
+  abertime: '2000.00',
 };
 
 export function fopPaymentLimit(project: string | null): {

@@ -137,7 +137,7 @@ describe('FinanceCenterService.summary (integration)', () => {
       amountOf(after.outstanding, Currency.EUR)
         .minus(amountOf(before.outstanding, Currency.EUR))
         .toFixed(2),
-    ).toBe('100.00');
+    ).toBe('0.00');
     expect(
       amountOf(after.questionable, Currency.UAH)
         .minus(amountOf(before.questionable, Currency.UAH))

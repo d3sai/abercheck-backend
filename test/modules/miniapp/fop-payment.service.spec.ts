@@ -51,7 +51,7 @@ describe('FopPaymentService', () => {
     });
 
   beforeEach(() => {
-    project('Абертайм');
+    project('Abertime');
     orders.findWithBalance.mockResolvedValue(null);
     orders.create.mockImplementation((_id: number, dto: object) => ({ id: 10, ...dto }));
   });
@@ -120,7 +120,7 @@ describe('FopPaymentService', () => {
     });
 
     it('should let a project without a cap send any sum', async () => {
-      project('Авардер');
+      project('Awarder');
 
       await expect(
         service.assertAllowed(manager, plan({ amount: new Prisma.Decimal('95000') })),
@@ -218,7 +218,7 @@ describe('FopPaymentService', () => {
     finance.fops.mockResolvedValue({
       limitsEnabled: true,
       limitsStatus: 'ok',
-      project: 'Авардер',
+      project: 'Awarder',
       fops: [{ fopId: 1, label: 'ФОП Гук В.С ', leftMonthWithReserve: null }],
     });
 

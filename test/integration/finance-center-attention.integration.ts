@@ -140,6 +140,16 @@ describe('FinanceCenterService.attention (integration)', () => {
     expect(ids(attention.awaitingBank.items)).toContain(waiting.id);
     expect(ids(attention.awaitingBank.items)).not.toContain(paid.id);
     expect(ids(group(attention, 'foreign').items)).toContain(foreign.id);
+
+    const reconciled = await order({
+      channel: OrderChannel.FOREIGN,
+      currency: Currency.EUR,
+      paidAt: ago(1),
+      verifiedAt: ago(0.5),
+    });
+    const after = await center.attention(now);
+    expect(ids(group(after, 'foreign').items)).not.toContain(reconciled.id);
+    expect(ids(after.awaitingBank.items)).not.toContain(foreign.id);
   });
 
   it('should flag a fresh match to an order much older than the payment until it is reviewed', async () => {
