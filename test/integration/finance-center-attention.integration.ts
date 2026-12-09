@@ -248,4 +248,35 @@ describe('FinanceCenterService.attention (integration)', () => {
     const all = await center.attention(now, 'awaiting');
     expect(ids(all.awaitingBank.items)).toContain(stale.id);
   });
+
+  it('should show the oldest debts on request and say how many did not fit', async () => {
+    const stamp = Date.now();
+    await ctx.prisma.order.createMany({
+      data: Array.from({ length: 1001 }, (_, index) => ({
+        orderNumber: `bulk-${stamp}-${index}`,
+        baseNumber: `bulk-${stamp}-${index}`,
+        clientName: 'test',
+        amountDue: '1',
+        managerId: manager.id,
+        channel: OrderChannel.OUR_ACCOUNT,
+        paidAt: ago(30 + index / 100),
+      })),
+    });
+    const bulk = await ctx.prisma.order.findMany({
+      where: { orderNumber: { startsWith: `bulk-${stamp}-` } },
+      select: { id: true },
+    });
+    orderIds.push(...bulk.map((row) => row.id));
+    const total = await ctx.prisma.order.count({
+      where: {
+        channel: OrderChannel.OUR_ACCOUNT,
+        status: OrderStatus.AWAITING_PAYMENT,
+        paidAt: { not: null },
+      },
+    });
+
+    const all = await center.attention(now, 'awaiting');
+    expect(all.awaitingBank.items).toHaveLength(1000);
+    expect(all.awaitingBank.olderCount).toBe(total - 1000);
+  });
 });

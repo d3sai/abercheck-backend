@@ -19,6 +19,7 @@ const DAY_MS = 86_400_000;
 const WINDOW_DAYS = 14;
 const OLD_ORDER_DAYS = 30;
 const LIMIT = 200;
+const WHOLE_LIMIT = 1000;
 
 export type GroupKey = 'requisites' | 'cash' | 'kit' | 'foreign' | 'waiting' | 'awaiting' | 'old';
 
@@ -142,15 +143,16 @@ export async function loadAttention(
     where: Prisma.OrderWhereInput,
   ): Promise<OrderGroup> => {
     const whole = older === key;
-    const [items, olderCount] = await Promise.all([
+    const [items, count] = await Promise.all([
       prisma.order.findMany({
         where: whole ? where : { ...where, createdAt: { gte: windowStart } },
         select: ORDER_SELECT,
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-        take: LIMIT,
+        take: whole ? WHOLE_LIMIT : LIMIT,
       }),
-      whole ? 0 : prisma.order.count({ where: { ...where, createdAt: { lt: windowStart } } }),
+      prisma.order.count({ where: whole ? where : { ...where, createdAt: { lt: windowStart } } }),
     ]);
+    const olderCount = whole ? count - items.length : count;
     return { key, title, items: items.map(toAttentionOrder), olderCount };
   };
 
@@ -172,7 +174,8 @@ export async function loadAttention(
   };
   const questionableWhere: Prisma.PaymentWhereInput = { orderId: null, dismissedAt: null };
 
-  const awaitingWindow = older === 'awaiting' ? {} : { paidAt: { gte: windowStart } };
+  const awaitingWhole = older === 'awaiting';
+  const awaitingWindow = awaitingWhole ? {} : { paidAt: { gte: windowStart } };
   const [
     waitingManager,
     awaitingItems,
@@ -191,11 +194,11 @@ export async function loadAttention(
       where: { ...awaitingWhere, ...awaitingWindow },
       select: ORDER_SELECT,
       orderBy: [{ paidAt: 'desc' }, { id: 'desc' }],
-      take: LIMIT,
+      take: awaitingWhole ? WHOLE_LIMIT : LIMIT,
     }),
-    older === 'awaiting'
-      ? 0
-      : prisma.order.count({ where: { ...awaitingWhere, paidAt: { lt: windowStart } } }),
+    prisma.order.count({
+      where: awaitingWhole ? awaitingWhere : { ...awaitingWhere, paidAt: { lt: windowStart } },
+    }),
     prisma.payment.findMany({
       where: questionableWhere,
       orderBy: [{ paidAt: 'desc' }, { id: 'desc' }],
@@ -208,7 +211,10 @@ export async function loadAttention(
   return {
     myTurn,
     waitingManager,
-    awaitingBank: { items: awaitingItems.map(toAttentionOrder), olderCount: awaitingOlder },
+    awaitingBank: {
+      items: awaitingItems.map(toAttentionOrder),
+      olderCount: awaitingWhole ? awaitingOlder - awaitingItems.length : awaitingOlder,
+    },
     oldOrders,
     questionable: {
       items: await withSuggestions(prisma, questionableItems),
@@ -226,20 +232,19 @@ async function loadOldMatches(
   windowStart: Date | null,
 ): Promise<{ items: OldMatch[]; olderCount: number }> {
   const since = windowStart ?? new Date(0);
+  const limit = windowStart === null ? WHOLE_LIMIT : LIMIT;
   const [rows, older] = await Promise.all([
     prisma.$queryRaw<{ id: number }[]>`
       SELECT p.id FROM payments p JOIN orders o ON o.id = p.order_id
       WHERE p.reviewed_at IS NULL AND p.match_type = 'MATCHED_BY_PROVIDER'
         AND o.created_at < p.paid_at - make_interval(days => ${OLD_ORDER_DAYS})
         AND p.paid_at >= ${since}
-      ORDER BY p.paid_at DESC, p.id DESC LIMIT ${LIMIT}`,
-    windowStart === null
-      ? Promise.resolve([{ count: 0n }])
-      : prisma.$queryRaw<{ count: bigint }[]>`
-          SELECT count(*) AS count FROM payments p JOIN orders o ON o.id = p.order_id
-          WHERE p.reviewed_at IS NULL AND p.match_type = 'MATCHED_BY_PROVIDER'
-            AND o.created_at < p.paid_at - make_interval(days => ${OLD_ORDER_DAYS})
-            AND p.paid_at < ${windowStart}`,
+      ORDER BY p.paid_at DESC, p.id DESC LIMIT ${limit}`,
+    prisma.$queryRaw<{ count: bigint }[]>`
+      SELECT count(*) AS count FROM payments p JOIN orders o ON o.id = p.order_id
+      WHERE p.reviewed_at IS NULL AND p.match_type = 'MATCHED_BY_PROVIDER'
+        AND o.created_at < p.paid_at - make_interval(days => ${OLD_ORDER_DAYS})
+        AND p.paid_at < ${windowStart ?? new Date('9999-01-01')}`,
   ]);
   const payments = await prisma.payment.findMany({
     where: { id: { in: rows.map((row) => row.id) } },
@@ -252,7 +257,7 @@ async function loadOldMatches(
       orderNumber: order!.orderNumber,
       orderCreatedAt: order!.createdAt.toISOString(),
     })),
-    olderCount: Number(older[0]?.count ?? 0),
+    olderCount: Number(older[0]?.count ?? 0) - (windowStart === null ? rows.length : 0),
   };
 }
 
