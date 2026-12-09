@@ -74,7 +74,7 @@ export class FopPaymentService {
     } catch {
       return null;
     }
-    const { allowed, maxAmount } = fopPaymentLimit(fops.project);
+    const { allowed, maxAmount } = fopPaymentLimit(fops.project, manager.rozetka);
     if (!allowed) return CLOSED;
     return {
       allowed,

@@ -49,6 +49,7 @@ describe('OrderDraftService', () => {
     passwordHash: null,
     sessionVersion: 0,
     keyboardVersion: 0,
+    rozetka: false,
     createdAt: new Date(),
   };
   const orders = {

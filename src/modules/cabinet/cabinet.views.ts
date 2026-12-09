@@ -120,6 +120,7 @@ export interface OrderDetailView extends OrderSummaryView {
 
 export interface ManagerView extends MeResponse {
   status: ManagerStatus;
+  rozetka: boolean;
   createdAt: string;
 }
 
@@ -258,6 +259,7 @@ export function toManagerView(manager: Manager): ManagerView {
   return {
     ...toMeResponse(manager),
     status: manager.status,
+    rozetka: manager.rozetka,
     createdAt: manager.createdAt.toISOString(),
   };
 }

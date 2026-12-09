@@ -1,7 +1,7 @@
 import { fopPaymentLimit } from '../../../src/modules/miniapp/fop-payment-access';
 
 describe('fopPaymentLimit', () => {
-  it.each(['Awarder', 'Abtime', 'Abertime Rozetka', '  abertime rozetka '])(
+  it.each(['Awarder', 'Abtime', '  awarder '])(
     'lets %s send any sum without a request',
     (project) => {
       expect(fopPaymentLimit(project)).toEqual({ allowed: true, maxAmount: null });
@@ -18,4 +18,12 @@ describe('fopPaymentLimit', () => {
       expect(fopPaymentLimit(project)).toEqual({ allowed: false, maxAmount: null });
     },
   );
+
+  it('lifts the Abertime cap for a Rozetka manager', () => {
+    expect(fopPaymentLimit('Abertime', true)).toEqual({ allowed: true, maxAmount: null });
+  });
+
+  it('keeps the request for a Rozetka manager finance does not know', () => {
+    expect(fopPaymentLimit(null, true)).toEqual({ allowed: false, maxAmount: null });
+  });
 });

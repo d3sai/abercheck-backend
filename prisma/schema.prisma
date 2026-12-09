@@ -94,6 +94,8 @@ model Manager {
   passwordHash    String?       @map("password_hash")
   sessionVersion  Int           @default(0) @map("session_version")
   keyboardVersion Int           @default(0) @map("keyboard_version")
+  // Rozetka works on Abertime's FOPs in finance but sends a payment of any sum without a request
+  rozetka         Boolean       @default(false)
   createdAt       DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
 
   orders        Order[]

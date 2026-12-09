@@ -4,16 +4,18 @@ import { Prisma } from '../../generated/prisma/client';
 const RULES: Record<string, string | null> = {
   awarder: null,
   abtime: null,
-  'abertime rozetka': null,
   abertime: '2000.00',
 };
 
-export function fopPaymentLimit(project: string | null): {
+export function fopPaymentLimit(
+  project: string | null,
+  rozetka = false,
+): {
   allowed: boolean;
   maxAmount: Prisma.Decimal | null;
 } {
   const key = project?.trim().toLowerCase() ?? '';
   if (!Object.hasOwn(RULES, key)) return { allowed: false, maxAmount: null };
   const max = RULES[key];
-  return { allowed: true, maxAmount: max ? new Prisma.Decimal(max) : null };
+  return { allowed: true, maxAmount: max && !rozetka ? new Prisma.Decimal(max) : null };
 }

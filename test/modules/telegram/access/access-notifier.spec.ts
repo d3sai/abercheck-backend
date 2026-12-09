@@ -13,6 +13,7 @@ const manager = (overrides: Partial<Manager> = {}): Manager => ({
   passwordHash: null,
   sessionVersion: 0,
   keyboardVersion: 0,
+  rozetka: false,
   createdAt: new Date(),
   ...overrides,
 });

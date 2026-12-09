@@ -51,4 +51,8 @@ export class UpdateManagerDto {
   @IsOptional()
   @IsEnum(ManagerRole)
   role?: ManagerRole;
+
+  @IsOptional()
+  @IsBoolean()
+  rozetka?: boolean;
 }

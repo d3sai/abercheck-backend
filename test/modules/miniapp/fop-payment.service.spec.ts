@@ -119,6 +119,15 @@ describe('FopPaymentService', () => {
       expect(statusOf(error)).toBe(403);
     });
 
+    it('should let a Rozetka manager of Abertime send any sum', async () => {
+      await expect(
+        service.assertAllowed(
+          { ...manager, rozetka: true },
+          plan({ amount: new Prisma.Decimal('95000') }),
+        ),
+      ).resolves.toBeUndefined();
+    });
+
     it('should let a project without a cap send any sum', async () => {
       project('Awarder');
 
