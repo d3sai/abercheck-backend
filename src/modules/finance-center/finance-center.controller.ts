@@ -8,9 +8,12 @@ import {
   ParseIntPipe,
   Post,
   Query,
+  Sse,
   UseFilters,
   UseGuards,
+  type MessageEvent,
 } from '@nestjs/common';
+import type { Observable } from 'rxjs';
 import { type Manager, ManagerRole } from '../../generated/prisma/client';
 import { CurrentManager, Roles } from '../auth/auth.decorators';
 import { SessionGuard } from '../auth/session.guard';
@@ -21,6 +24,7 @@ import { paging, PeriodQueryDto } from '../cabinet/dto/cabinet-query.dto';
 import { periodRange } from '../cabinet/period';
 import { PaymentsService } from '../payments/payments.service';
 import { DismissPaymentsDto, ProblemDto } from './dto/finance-body.dto';
+import { FinanceStream } from './finance-stream';
 import { AttentionQueryDto, PaymentsSearchQueryDto } from './dto/finance-query.dto';
 import {
   type ActionResult,
@@ -37,7 +41,13 @@ export class FinanceCenterController {
   constructor(
     private readonly center: FinanceCenterService,
     private readonly payments: PaymentsService,
+    private readonly live: FinanceStream,
   ) {}
+
+  @Sse('stream')
+  stream(): Observable<MessageEvent> {
+    return this.live.stream();
+  }
 
   @Get('summary')
   summary(@Query() query: PeriodQueryDto): Promise<FinanceSummary> {

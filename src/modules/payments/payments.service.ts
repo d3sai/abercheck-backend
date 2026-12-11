@@ -23,6 +23,7 @@ import {
 import { isRecordNotFound, isUniqueViolation } from '../../common/prisma/prisma-errors';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import type { CreatePaymentDto } from './dto/create-payment.dto';
+import { FinanceEvents } from '../finance-center/finance.events';
 import { holdReasonFor } from './payment-hold';
 import {
   type IngestionResult,
@@ -107,7 +108,7 @@ export class PaymentsService {
   }
 
   async dismiss(ids: number[], reason: string, by: Initiator): Promise<number> {
-    return this.prisma.$transaction(async (tx) => {
+    const dismissed = await this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM payments WHERE id = ANY(${ids}::int[]) FOR UPDATE`;
       const found = await tx.payment.findMany({
         where: { id: { in: ids } },
@@ -124,6 +125,8 @@ export class PaymentsService {
       });
       return count;
     });
+    this.events.emit(FinanceEvents.Changed);
+    return dismissed;
   }
 
   async markReviewed(id: number, by: Initiator): Promise<void> {
@@ -136,6 +139,7 @@ export class PaymentsService {
       if (isRecordNotFound(error)) throw new PaymentNotFoundError(id);
       throw error;
     }
+    this.events.emit(FinanceEvents.Changed);
   }
 
   findById(id: number): Promise<Payment | null> {

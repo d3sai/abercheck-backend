@@ -1,7 +1,8 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { OnEvent } from '@nestjs/event-emitter';
+import { EventEmitter2, OnEvent } from '@nestjs/event-emitter';
 import { PrismaService } from '../../../common/prisma/prisma.service';
 import type { Prisma } from '../../../generated/prisma/client';
+import { FinanceEvents } from '../../finance-center/finance.events';
 import { webApp } from '../../finance-sync/request-card.messages';
 import { type ManagerChange, OrderEvents } from '../../orders/order.events';
 import { TelegramSender } from '../core/telegram-sender';
@@ -40,6 +41,7 @@ export class ProblemFixService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly sender: TelegramSender,
+    private readonly events: EventEmitter2,
   ) {}
 
   @OnEvent(OrderEvents.ManagerChanged, { async: true })
@@ -49,6 +51,7 @@ export class ProblemFixService {
     } catch (error) {
       this.logger.error(`Failed to record the fix of orders ${change.orderIds.join(', ')}`, error);
     }
+    this.events.emit(FinanceEvents.Changed);
   }
 
   async record({ orderIds, codes, changes, by }: ManagerChange): Promise<void> {

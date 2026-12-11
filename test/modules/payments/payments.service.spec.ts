@@ -439,6 +439,7 @@ describe('PaymentsService', () => {
       const count = await service.dismiss([1, 2], 'Переказ між своїми рахунками', admin);
 
       expect(count).toBe(2);
+      expect(events.emit).toHaveBeenCalledWith('finance.changed');
       expect(tx.payment.updateMany).toHaveBeenCalledWith({
         where: { id: { in: [1, 2] }, orderId: null, dismissedAt: null },
         data: {
@@ -480,6 +481,7 @@ describe('PaymentsService', () => {
         where: { id: 3 },
         data: { reviewedAt: expect.any(Date) as unknown, reviewedByName: 'Уляна' },
       });
+      expect(events.emit).toHaveBeenCalledWith('finance.changed');
     });
   });
 

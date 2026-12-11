@@ -1,8 +1,10 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import type { InlineKeyboardButton } from 'telegraf/types';
 import { PrismaService } from '../../../common/prisma/prisma.service';
 import { type Order, OrderStatus, type Prisma } from '../../../generated/prisma/client';
 import type { Initiator } from '../../refunds/refund.events';
+import { FinanceEvents } from '../../finance-center/finance.events';
 import { webApp } from '../../finance-sync/request-card.messages';
 import { escapeHtml } from '../core/format';
 import { TelegramSender } from '../core/telegram-sender';
@@ -70,6 +72,7 @@ export class OrderVerificationService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly sender: TelegramSender,
+    private readonly events: EventEmitter2,
   ) {}
 
   async attachControls(
@@ -128,6 +131,7 @@ export class OrderVerificationService {
       problemByName: null,
     };
     await this.prisma.order.updateMany({ where: groupOf(order), data });
+    this.events.emit(FinanceEvents.Changed);
     return { buttons: verifyButtons({ ...order, ...data }) };
   }
 
@@ -136,6 +140,7 @@ export class OrderVerificationService {
     if (!order) return NOT_FOUND;
     const data = { verifiedAt: null, verifiedByName: null };
     await this.prisma.order.updateMany({ where: groupOf(order), data });
+    this.events.emit(FinanceEvents.Changed);
     return { buttons: verifyButtons({ ...order, ...data }) };
   }
 
@@ -152,10 +157,23 @@ export class OrderVerificationService {
         clientName: true,
         amountDue: true,
         currency: true,
+        problemMessageId: true,
         manager: { select: { telegramId: true } },
       },
     });
     if (!order) return NOT_FOUND;
+    const previous = problemsOf(order.problem);
+    if (order.problemMessageId !== null && previous.length > 0) {
+      const fixed = fixedCodesOf(order.problem, order.problemAt, order.fixes ?? []);
+      await this.sender.editMessage(
+        order.manager.telegramId,
+        order.problemMessageId,
+        `${problemNotice(order, previous, fixed)}\n\n↪️ Замінено новим повідомленням нижче`,
+        undefined,
+      );
+    } else if (order.problemMessageId !== null) {
+      await this.sender.editButtons(order.manager.telegramId, order.problemMessageId, []);
+    }
     const data = {
       problem: codes.join(','),
       problemAt: new Date(),
@@ -179,6 +197,7 @@ export class OrderVerificationService {
         data: { problemMessageId: sent },
       });
     }
+    this.events.emit(FinanceEvents.Changed);
     return { buttons: verifyButtons({ ...order, ...data }), delivered: sent !== null };
   }
 

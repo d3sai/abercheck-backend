@@ -1,4 +1,5 @@
 import { Logger } from '@nestjs/common';
+import type { EventEmitter2 } from '@nestjs/event-emitter';
 import { kyivDateTime } from '../../../../src/common/kyiv-time';
 import type { PrismaService } from '../../../../src/common/prisma/prisma.service';
 import { Currency, Prisma } from '../../../../src/generated/prisma/client';
@@ -22,9 +23,11 @@ describe('ProblemFixService', () => {
     editButtons: jest.fn(),
     editMessage: jest.fn(),
   };
+  const events = { emit: jest.fn() };
   const service = new ProblemFixService(
     prisma as unknown as PrismaService,
     sender as unknown as TelegramSender,
+    events as unknown as EventEmitter2,
   );
 
   const flagged = (id: number, patch: Record<string, unknown> = {}) => ({
@@ -151,5 +154,6 @@ describe('ProblemFixService', () => {
     await service.onChange({ orderIds: [1], codes: ['sum'], changes: [], by: uliana });
 
     expect(prisma.order.updateMany).toHaveBeenCalled();
+    expect(events.emit).toHaveBeenCalledWith('finance.changed');
   });
 });

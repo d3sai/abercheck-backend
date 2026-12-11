@@ -1,3 +1,4 @@
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Test } from '@nestjs/testing';
 import { kyivDateTime } from '../../../../src/common/kyiv-time';
 import { PrismaService } from '../../../../src/common/prisma/prisma.service';
@@ -27,12 +28,14 @@ describe('OrderVerificationService', () => {
     financeRequestCard: { findFirst: jest.fn() },
     financeChatMessage: { findFirst: jest.fn() },
   };
+  const events = { emit: jest.fn() };
   const sender = {
     adminChatId: ADMIN_CHAT,
     miniAppUrl: undefined as string | undefined,
     editButtons: jest.fn(),
     sendToTopic: jest.fn(),
     send: jest.fn(),
+    editMessage: jest.fn(),
   };
   let service: OrderVerificationService;
 
@@ -53,6 +56,7 @@ describe('OrderVerificationService', () => {
         OrderVerificationService,
         { provide: PrismaService, useValue: prisma },
         { provide: TelegramSender, useValue: sender },
+        { provide: EventEmitter2, useValue: events },
       ],
     }).compile();
     service = moduleRef.get(OrderVerificationService);
@@ -147,6 +151,22 @@ describe('OrderVerificationService', () => {
 
       expect(sender.editButtons).not.toHaveBeenCalled();
       expect(sender.sendToTopic).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('telling the finance center', () => {
+    it('should say the finance data changed on verify, undo and problem', async () => {
+      prisma.order.findUnique.mockResolvedValue(stored());
+
+      await service.verify(7, admin);
+      await service.undo(7);
+      await service.problem(7, ['sum'], admin);
+
+      expect(events.emit.mock.calls).toEqual([
+        ['finance.changed'],
+        ['finance.changed'],
+        ['finance.changed'],
+      ]);
     });
   });
 
@@ -267,6 +287,36 @@ describe('OrderVerificationService', () => {
       expect(sender.send).toHaveBeenCalledWith(9n, expect.any(String), undefined, false, {
         replyTo: 31,
       });
+    });
+
+    it('should take the button off the previous notice when the financier flags again', async () => {
+      prisma.order.findUnique.mockResolvedValue(
+        stored({
+          problem: 'date',
+          problemAt: new Date('2026-12-11T10:00:00Z'),
+          problemMessageId: 31,
+        }),
+      );
+      sender.send.mockResolvedValue(32);
+
+      await service.problem(7, ['date', 'receipt'], admin);
+
+      expect(sender.editMessage).toHaveBeenCalledWith(
+        9n,
+        31,
+        '⚠️ Фінансист: № 0000-076454 (Берчатова Л.О., 13 309 грн): немає дати\n\n↪️ Замінено новим повідомленням нижче',
+        undefined,
+      );
+    });
+
+    it('should only take the button off a notice of a problem already verified', async () => {
+      prisma.order.findUnique.mockResolvedValue(stored({ problem: null, problemMessageId: 31 }));
+      sender.send.mockResolvedValue(32);
+
+      await service.problem(7, ['date'], admin);
+
+      expect(sender.editMessage).not.toHaveBeenCalled();
+      expect(sender.editButtons).toHaveBeenCalledWith(9n, 31, []);
     });
 
     it('should remember the notice in the manager chat', async () => {
