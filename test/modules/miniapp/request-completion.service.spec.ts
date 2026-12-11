@@ -1735,7 +1735,10 @@ describe('RequestCompletionService', () => {
 
       const result = await service.editPaymentAmounts(manager, 'req1', [{ id: 7, amount: '100' }]);
 
-      expect(requisites.setAmounts).toHaveBeenCalledWith([{ id: 7, amount: '100' }]);
+      expect(requisites.setAmounts).toHaveBeenCalledWith([{ id: 7, amount: '100' }], {
+        telegramId: 555n,
+        name: 'Уляна',
+      });
       expect(cards.releaseClosing).toHaveBeenCalledWith('req1');
       expect(cards.claimClosing).not.toHaveBeenCalled();
       expect(result).toEqual({ paid: '100.00', due: '150.00' });
@@ -1825,10 +1828,13 @@ describe('RequestCompletionService', () => {
 
       expect(result).toEqual({ changed: 2 });
       expect(requisites.forOrders).toHaveBeenCalledWith([10, 11]);
-      expect(requisites.setPaidAt).toHaveBeenCalledWith([
-        { id: 7, paidAt: kyivDateTime(2026, 11, 4, 14, 30) },
-        { id: 8, paidAt: kyivDateTime(2026, 11, 5, 9, 5) },
-      ]);
+      expect(requisites.setPaidAt).toHaveBeenCalledWith(
+        [
+          { id: 7, paidAt: kyivDateTime(2026, 11, 4, 14, 30) },
+          { id: 8, paidAt: kyivDateTime(2026, 11, 5, 9, 5) },
+        ],
+        { telegramId: 555n, name: 'Уляна' },
+      );
       expect(orders.setPaidAt).not.toHaveBeenCalled();
       const [topic, html, , options] = sender.sendToTopic.mock.calls[0] as unknown[];
       expect([topic, options]).toEqual(['payments', { replyTo: 31 }]);
@@ -1846,9 +1852,10 @@ describe('RequestCompletionService', () => {
         ],
       });
 
-      expect(requisites.setPaidAt).toHaveBeenCalledWith([
-        { id: 8, paidAt: kyivDateTime(2026, 11, 5, 9, 5) },
-      ]);
+      expect(requisites.setPaidAt).toHaveBeenCalledWith(
+        [{ id: 8, paidAt: kyivDateTime(2026, 11, 5, 9, 5) }],
+        { telegramId: 555n, name: 'Уляна' },
+      );
     });
 
     it.each([
@@ -1925,7 +1932,10 @@ describe('RequestCompletionService', () => {
       const result = await service.markPaid(manager, 'req1', when);
 
       expect(result).toEqual({ paidAt: paidAt.toISOString() });
-      expect(orders.setPaidAt).toHaveBeenCalledWith([10, 11], paidAt);
+      expect(orders.setPaidAt).toHaveBeenCalledWith([10, 11], paidAt, {
+        telegramId: 555n,
+        name: 'Уляна',
+      });
       expect(requisites.fillPaidAt).toHaveBeenCalledWith([10, 11], paidAt);
       const [chat, message, html, buttons] = sender.editMessage.mock.calls[0] as unknown[];
       expect([chat, message, buttons]).toEqual([
@@ -1940,7 +1950,10 @@ describe('RequestCompletionService', () => {
     it('should take a payment at Kyiv midnight', async () => {
       await service.markPaid(manager, 'req1', { date: '2026-11-04', time: '00:00' });
 
-      expect(orders.setPaidAt).toHaveBeenCalledWith([10, 11], kyivDateTime(2026, 11, 4));
+      expect(orders.setPaidAt).toHaveBeenCalledWith([10, 11], kyivDateTime(2026, 11, 4), {
+        telegramId: 555n,
+        name: 'Уляна',
+      });
     });
 
     it('should answer 404 for the request of another manager', async () => {
@@ -1966,7 +1979,10 @@ describe('RequestCompletionService', () => {
 
       await service.markPaid(manager, 'req1', when);
 
-      expect(orders.setPaidAt).toHaveBeenCalledWith([10, 11], paidAt);
+      expect(orders.setPaidAt).toHaveBeenCalledWith([10, 11], paidAt, {
+        telegramId: 555n,
+        name: 'Уляна',
+      });
     });
 
     it.each<RequestKind>(['card', 'minus'])(
@@ -1979,7 +1995,10 @@ describe('RequestCompletionService', () => {
         await service.markPaid(manager, 'req1', when);
 
         expect(cards.claimClosing).not.toHaveBeenCalled();
-        expect(orders.setPaidAt).toHaveBeenCalledWith([10, 11], paidAt);
+        expect(orders.setPaidAt).toHaveBeenCalledWith([10, 11], paidAt, {
+          telegramId: 555n,
+          name: 'Уляна',
+        });
         expect(requisites.fillPaidAt).toHaveBeenCalledWith([10, 11], paidAt);
         const [, , html, buttons] = sender.editMessage.mock.calls[0] as unknown[];
         expect(html).toContain('✅ Оплачено 04.11.2026 14:30');

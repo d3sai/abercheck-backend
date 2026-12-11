@@ -6,7 +6,11 @@ import { AttachmentsService } from '../attachments/attachments.service';
 import { initiatorOf } from '../cabinet/cabinet-access';
 import { OrdersService } from '../orders/orders.service';
 import { RequisitesService } from '../requisites/requisites.service';
-import { type ProblemCode, problemsOf } from '../telegram/verification/verification.messages';
+import {
+  type ProblemCode,
+  fixedCodesOf,
+  problemsOf,
+} from '../telegram/verification/verification.messages';
 import type { OrderFixMiniappDto } from './miniapp.dto';
 import { RequestCompletionService } from './request-completion.service';
 
@@ -16,6 +20,7 @@ export interface OrderFixView {
   clientName: string;
   currency: string;
   problems: ProblemCode[];
+  fixed: ProblemCode[];
   amountDue: string;
   paidAt: string | null;
   comment: string | null;
@@ -57,6 +62,7 @@ export class OrderFixService {
 
   async view(manager: Manager, orderId: number): Promise<OrderFixView> {
     const { order, card } = await this.own(manager, orderId);
+    const fixed = fixedCodesOf(order.problem, order.problemAt, order.fixes ?? []);
     const [rows, progress] = card
       ? await Promise.all([
           this.requisites.forOrders(card.orderIds),
@@ -68,7 +74,8 @@ export class OrderFixService {
       orderNumber: order.orderNumber,
       clientName: order.clientName,
       currency: order.currency,
-      problems: problemsOf(order.problem),
+      problems: problemsOf(order.problem).filter((code) => !fixed.includes(code)),
+      fixed,
       amountDue: order.amountDue.toFixed(2),
       paidAt: order.paidAt?.toISOString() ?? null,
       comment: order.comment,
@@ -134,7 +141,10 @@ export class OrderFixService {
   }
 
   private async own(manager: Manager, orderId: number) {
-    const order = await this.prisma.order.findUnique({ where: { id: orderId } });
+    const order = await this.prisma.order.findUnique({
+      where: { id: orderId },
+      include: { fixes: { select: { codes: true, createdAt: true } } },
+    });
     if (order?.managerId !== manager.id) {
       throw new ApiError(HttpStatus.NOT_FOUND, 'not-found', 'Замовлення не знайдено');
     }

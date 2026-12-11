@@ -82,7 +82,7 @@ export async function markManagerActed(
 ): Promise<void> {
   if (orderIds.length === 0) return;
   try {
-    await db.$executeRaw`UPDATE orders SET manager_acted_at = ${at} WHERE base_number IN (SELECT base_number FROM orders WHERE id = ANY(${orderIds}::int[]))`;
+    await db.$executeRaw`UPDATE orders SET manager_acted_at = ${at} WHERE problem IS NULL AND base_number IN (SELECT base_number FROM orders WHERE id = ANY(${orderIds}::int[]))`;
   } catch (error) {
     logger.error(`Failed to stamp manager action on orders ${orderIds.join(', ')}`, error);
   }

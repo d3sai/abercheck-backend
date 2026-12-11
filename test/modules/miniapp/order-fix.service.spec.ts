@@ -99,6 +99,20 @@ describe('OrderFixService', () => {
       });
     });
 
+    it('should offer only the reasons that are not fixed yet', async () => {
+      prisma.order.findUnique.mockResolvedValue(
+        order({
+          problem: 'date,sum',
+          problemAt: new Date('2026-12-11T10:00:00Z'),
+          fixes: [{ codes: ['sum'], createdAt: new Date('2026-12-11T11:00:00Z') }],
+        }),
+      );
+
+      const view = await service.view(manager, 8);
+
+      expect(view).toMatchObject({ problems: ['date'], fixed: ['sum'] });
+    });
+
     it('should leave rows out of an order without a request', async () => {
       const view = await service.view(manager, 8);
 

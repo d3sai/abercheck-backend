@@ -37,6 +37,7 @@ describe('OrderNotifier', () => {
       orderType: 'REGULAR',
       channel: OrderChannel.OUR_ACCOUNT,
       managerActedAt: null,
+      problemMessageId: null,
       status: 'AWAITING_PAYMENT',
       managerId: 7,
       createdAt: new Date('2026-09-12T09:57:00Z'),

@@ -269,6 +269,18 @@ describe('OrderVerificationService', () => {
       });
     });
 
+    it('should remember the notice in the manager chat', async () => {
+      prisma.order.findUnique.mockResolvedValue(stored());
+      sender.send.mockResolvedValue(4242);
+
+      await service.problem(7, ['sum'], admin);
+
+      expect(prisma.order.updateMany).toHaveBeenLastCalledWith({
+        where: { verifyMessageId: 500 },
+        data: { problemMessageId: 4242 },
+      });
+    });
+
     it('should answer the order card when there is no request card', async () => {
       prisma.order.findUnique.mockResolvedValue(stored());
       prisma.financeRequestCard.findFirst.mockResolvedValue(null);
@@ -353,6 +365,31 @@ describe('OrderVerificationService', () => {
 
       expect(await service.reasons(7)).toEqual({ buttons: reasonButtons(7, 0) });
       expect(await service.reasons(7, 3)).toEqual({ buttons: reasonButtons(7, 3) });
+    });
+
+    it('should go back to the state with the fixed reasons', async () => {
+      prisma.order.findUnique.mockResolvedValue({
+        ...fresh(7),
+        problem: 'date,sum',
+        problemAt: kyivDateTime(2026, 11, 23, 18, 10),
+        problemByName: 'Ірина',
+        verifyMessageId: 500,
+        fixes: [{ codes: ['sum'], createdAt: kyivDateTime(2026, 11, 23, 19, 0), byName: 'Уляна' }],
+      });
+
+      const result = await service.back(7);
+
+      expect(result).toEqual({
+        buttons: verifyButtons({
+          ...fresh(7),
+          problem: 'date,sum',
+          problemAt: kyivDateTime(2026, 11, 23, 18, 10),
+          problemByName: 'Ірина',
+          fixed: ['sum'],
+          fixedByName: 'Уляна',
+          fixedAt: kyivDateTime(2026, 11, 23, 19, 0),
+        }),
+      });
     });
 
     it('should go back to the stored state', async () => {

@@ -651,6 +651,54 @@ describe('OrdersService', () => {
     });
   });
 
+  describe('telling what the manager fixed', () => {
+    it('should report an edited comment, table and period with their reasons', async () => {
+      order.update.mockResolvedValue({ id: 9 });
+
+      await service.update(
+        '0000-066717',
+        { comment: 'ФОП Іванов', sheetUrl: 'https://t.ly/a', period: 'листопад' },
+        admin,
+      );
+
+      expect(events.emit).toHaveBeenCalledWith('order.manager-changed', {
+        orderIds: [9],
+        codes: ['payee', 'cash', 'requisites', 'sheet', 'period'],
+        changes: ['коментар: «ФОП Іванов»', 'таблиця: https://t.ly/a', 'період: листопад'],
+        by: admin,
+      });
+    });
+
+    it('should report the order sum with what it was', async () => {
+      const only = part(1, '0000-066717', '100');
+      tx.order.findUnique.mockResolvedValue(only);
+      tx.order.findMany.mockResolvedValue([only]);
+      paidSoFar('100');
+
+      await service.update('0000-066717', { amountDue: '150' }, admin);
+
+      expect(events.emit).toHaveBeenCalledWith('order.manager-changed', {
+        orderIds: [1],
+        codes: ['sum'],
+        changes: ['сума замовлення 100 грн → 150 грн'],
+        by: admin,
+      });
+    });
+
+    it('should report the payment date', async () => {
+      order.updateMany.mockResolvedValue({ count: 1 });
+
+      await service.setPaidAt([3], new Date('2026-11-04T12:30:00.000Z'), admin);
+
+      expect(events.emit).toHaveBeenCalledWith('order.manager-changed', {
+        orderIds: [3],
+        codes: ['date', 'time'],
+        changes: ['дата оплати → 14:30 04.11.2026'],
+        by: admin,
+      });
+    });
+  });
+
   describe('fillPaidAt', () => {
     it('should stamp the date only on the orders that have none', async () => {
       const paidAt = new Date('2026-11-04T12:30:00.000Z');

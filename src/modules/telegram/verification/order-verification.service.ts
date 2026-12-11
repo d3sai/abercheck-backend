@@ -11,6 +11,7 @@ import {
   type ProblemCode,
   type VerifyState,
   controlsMessage,
+  fixedCodesOf,
   maskOf,
   problemNotice,
   problemsOf,
@@ -32,9 +33,32 @@ const STATE_SELECT = {
   problemAt: true,
   problemByName: true,
   verifyMessageId: true,
+  fixes: { select: { codes: true, createdAt: true, byName: true }, orderBy: { createdAt: 'asc' } },
 } as const;
 
 type Stored = VerifyState & { verifyMessageId: number | null };
+
+interface Fix {
+  codes: string[];
+  createdAt: Date;
+  byName: string | null;
+}
+
+function withFixes<T extends VerifyState>({
+  fixes,
+  ...order
+}: T & { fixes?: Fix[] }): Omit<T, 'fixes'> & VerifyState {
+  const after = (fixes ?? []).filter(
+    (fix) => order.problemAt === null || fix.createdAt > order.problemAt,
+  );
+  const last = after.at(-1);
+  return {
+    ...order,
+    fixed: fixedCodesOf(order.problem, order.problemAt, after),
+    fixedByName: last?.byName ?? null,
+    fixedAt: last?.createdAt ?? null,
+  };
+}
 
 const groupOf = (order: Stored): Prisma.OrderWhereInput =>
   order.verifyMessageId === null ? { id: order.id } : { verifyMessageId: order.verifyMessageId };
@@ -149,6 +173,12 @@ export class OrderVerificationService {
       false,
       replyTo ? { replyTo } : {},
     );
+    if (sent !== null) {
+      await this.prisma.order.updateMany({
+        where: groupOf(order),
+        data: { problemMessageId: sent },
+      });
+    }
     return { buttons: verifyButtons({ ...order, ...data }), delivered: sent !== null };
   }
 
@@ -214,7 +244,11 @@ export class OrderVerificationService {
     }));
   }
 
-  private stored(orderId: number): Promise<Stored | null> {
-    return this.prisma.order.findUnique({ where: { id: orderId }, select: STATE_SELECT });
+  private async stored(orderId: number): Promise<Stored | null> {
+    const order = await this.prisma.order.findUnique({
+      where: { id: orderId },
+      select: STATE_SELECT,
+    });
+    return order && withFixes(order);
   }
 }

@@ -274,7 +274,7 @@ export class RequestCompletionService {
     } catch (error) {
       throw financeError(error);
     }
-    await this.orders.setPaidAt(card.orderIds, paidAt);
+    await this.orders.setPaidAt(card.orderIds, paidAt, initiatorOf(manager));
     await this.requisites.fillPaidAt(card.orderIds, paidAt);
     await this.safely(requestId, 'manager card', async () => {
       if (card.managerMessageId === null) return;
@@ -401,6 +401,7 @@ export class RequestCompletionService {
     }
     await this.requisites.setPaidAt(
       changes.map(({ requisite, paidAt }) => ({ id: requisite.id, paidAt })),
+      initiatorOf(manager),
     );
 
     // the payments are stored: the report may not fail the answer
@@ -458,7 +459,7 @@ export class RequestCompletionService {
     if (changes.length === 0) {
       throw apiError(HttpStatus.BAD_REQUEST, 'invalid-request', 'Ви нічого не змінили.');
     }
-    await this.requisites.setAmounts(changes);
+    await this.requisites.setAmounts(changes, initiatorOf(manager));
     return this.syncClosing(card);
   }
 

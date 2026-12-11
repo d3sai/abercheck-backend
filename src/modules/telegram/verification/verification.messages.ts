@@ -48,6 +48,9 @@ export interface VerifyState {
   problem: string | null;
   problemAt: Date | null;
   problemByName: string | null;
+  fixed?: ProblemCode[];
+  fixedByName?: string | null;
+  fixedAt?: Date | null;
 }
 
 export interface DigestItem {
@@ -82,16 +85,17 @@ export function verifyButtons(state: VerifyState): InlineKeyboardButton[][] {
   }
   const problems = problemsOf(state.problem);
   if (problems.length > 0) {
-    const label = problems.length === 1 ? PROBLEMS[problems[0]!] : `Проблем: ${problems.length}`;
-    return [
-      [
-        button(
-          `⚠️ ${label} · ${stamp(state.problemByName, state.problemAt)}`,
-          `vf:bad:${state.id}`,
-        ),
-      ],
-      [verify],
-    ];
+    const fixed = problems.filter((code) => state.fixed?.includes(code));
+    const left = problems.filter((code) => !fixed.includes(code));
+    const label = (codes: ProblemCode[]) =>
+      codes.length === 1 ? PROBLEMS[codes[0]!] : `Проблем: ${codes.length}`;
+    const text =
+      fixed.length === 0
+        ? `⚠️ ${label(problems)} · ${stamp(state.problemByName, state.problemAt)}`
+        : left.length > 0
+          ? `⏳ ${label(left)} · ✅ ${fixed.length} з ${problems.length}`
+          : `✏️ Виправлено · ${stamp(state.fixedByName ?? null, state.fixedAt ?? null)}`;
+    return [[button(text, `vf:bad:${state.id}`)], [verify]];
   }
   return [[verify, button('⚠️ Проблема', `vf:bad:${state.id}`)]];
 }
@@ -119,8 +123,42 @@ export const controlsMessage = (orderNumbers: string[]): string =>
 export function problemNotice(
   order: Pick<Order, 'orderNumber' | 'clientName' | 'amountDue' | 'currency'>,
   codes: ProblemCode[],
+  fixed: ProblemCode[] = [],
 ): string {
-  return `⚠️ Фінансист: № ${escapeHtml(order.orderNumber)} (${escapeHtml(order.clientName)}, ${formatMoneyIn(order.amountDue, order.currency)}): ${textOf(codes)}`;
+  const head = `⚠️ Фінансист: № ${escapeHtml(order.orderNumber)} (${escapeHtml(order.clientName)}, ${formatMoneyIn(order.amountDue, order.currency)})`;
+  if (!codes.some((code) => fixed.includes(code))) return `${head}: ${textOf(codes)}`;
+  const lines = codes.map(
+    (code) => `${fixed.includes(code) ? '✅' : '⏳'} ${lower(PROBLEMS[code])}`,
+  );
+  const done = codes.every((code) => fixed.includes(code));
+  return [`${head}:`, ...lines, ...(done ? ['', '✅ Надіслано фінансисту на звірку'] : [])].join(
+    '\n',
+  );
+}
+
+export function fixedCodesOf(
+  problem: string | null,
+  problemAt: Date | null,
+  fixes: { codes: string[]; createdAt: Date }[],
+): ProblemCode[] {
+  const after = fixes.filter((fix) => problemAt === null || fix.createdAt > problemAt);
+  return problemsOf(problem).filter((code) => after.some((fix) => fix.codes.includes(code)));
+}
+
+export function fixReport(input: {
+  orderNumbers: string[];
+  managerName: string;
+  changes: string[];
+  remaining: ProblemCode[];
+}): string {
+  return [
+    `✏️ <b>Виправлення</b> · № ${escapeHtml(input.orderNumbers.join(', '))}`,
+    ...input.changes.map((change) => `• ${escapeHtml(change)}`),
+    `Менеджер: ${escapeHtml(input.managerName)}`,
+    input.remaining.length > 0
+      ? `⏳ Залишилось: ${textOf(input.remaining)}`
+      : '✅ Усі проблеми виправлено, можна звіряти',
+  ].join('\n');
 }
 
 function digestLine(item: DigestItem, chatPath: string): string {

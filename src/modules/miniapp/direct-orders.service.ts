@@ -17,6 +17,7 @@ import { foreignCreatedReply, foreignPreview } from '../telegram/order-draft/for
 import { kitPreview } from '../telegram/order-draft/kit.messages';
 import { type OrderPlan, type PaidMiniappRequestDto, toPaidAt } from './miniapp.dto';
 import { FopPaymentService } from './fop-payment.service';
+import { initiatorOf } from '../cabinet/cabinet-access';
 import { notFound } from './miniapp.errors';
 
 export interface DirectOrdersResult {
@@ -77,7 +78,7 @@ export class DirectOrdersService {
   ): Promise<{ paidAt: string }> {
     const order = await this.ownOrder(manager, orderNumber);
     const paidAt = toPaidAt(body);
-    await this.orders.setPaidAt([order.id], paidAt);
+    await this.orders.setPaidAt([order.id], paidAt, initiatorOf(manager));
     return { paidAt: paidAt.toISOString() };
   }
 

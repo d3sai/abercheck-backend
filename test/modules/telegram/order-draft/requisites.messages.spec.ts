@@ -72,6 +72,7 @@ const order = (overrides: Partial<Order> = {}): Order => ({
   orderType: OrderType.REGULAR,
   channel: OrderChannel.OUR_ACCOUNT,
   managerActedAt: null,
+  problemMessageId: null,
   status: 'AWAITING_PAYMENT',
   managerId: 7,
   createdAt: new Date('2026-09-07T11:59:00Z'),

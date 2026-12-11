@@ -141,6 +141,34 @@ describe('FinanceCenterService.attention (integration)', () => {
     expect(group(attention, 'requisites').title).toBe('Чужі реквізити і заборгованості');
   });
 
+  it('should list what the manager fixed after the problem and which reasons are closed', async () => {
+    const flagged = await order({
+      channel: OrderChannel.CASH,
+      createdAt: ago(3),
+      problem: 'date,sum',
+      problemAt: ago(2),
+    });
+    await ctx.prisma.orderFix.createMany({
+      data: [
+        { orderId: flagged.id, codes: ['date'], changes: ['old'], createdAt: ago(3) },
+        {
+          orderId: flagged.id,
+          codes: ['sum'],
+          changes: ['сума 1 → 2'],
+          byName: 'Уляна',
+          createdAt: ago(1),
+        },
+      ],
+    });
+
+    const attention = await center.attention(now);
+    const item = attention.waitingManager.items.find((candidate) => candidate.id === flagged.id);
+    expect(item?.fixedCodes).toEqual(['sum']);
+    expect(item?.fixes).toEqual([
+      { codes: ['sum'], changes: ['сума 1 → 2'], byName: 'Уляна', at: ago(1).toISOString() },
+    ]);
+  });
+
   it('should list orders paid to our account until the bank brings the money', async () => {
     const waiting = await order({ channel: OrderChannel.OUR_ACCOUNT, paidAt: ago(1) });
     const paid = await order({
@@ -206,7 +234,7 @@ describe('FinanceCenterService.attention (integration)', () => {
     expect(item?.suggestedOrderNumber).toBeNull();
   });
 
-  it('should bring an order back to «Мій хід» once a manager edit is stamped in the database', async () => {
+  it('should keep a flagged order with the manager until its reasons are fixed, whatever he edits', async () => {
     const flagged = await order({
       channel: OrderChannel.CASH,
       createdAt: ago(3),
@@ -217,8 +245,8 @@ describe('FinanceCenterService.attention (integration)', () => {
     await markManagerActed(ctx.prisma, [flagged.id]);
 
     const attention = await center.attention(now);
-    expect(ids(group(attention, 'cash').items)).toContain(flagged.id);
-    expect(ids(attention.waitingManager.items)).not.toContain(flagged.id);
+    expect(ids(attention.waitingManager.items)).toContain(flagged.id);
+    expect(ids(group(attention, 'cash').items)).not.toContain(flagged.id);
   });
 
   it('should leave a debt the bank is already paying in parts out of «Очікує зарахування»', async () => {

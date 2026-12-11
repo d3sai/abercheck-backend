@@ -12,6 +12,7 @@ import { type PaymentView, toPaymentView } from '../cabinet/cabinet.views';
 import {
   PROBLEMS,
   type ProblemCode,
+  fixedCodesOf,
   problemsOf,
 } from '../telegram/verification/verification.messages';
 
@@ -38,6 +39,8 @@ export interface AttentionOrder {
   problemAt: string | null;
   comment: string | null;
   managerActedAt: string | null;
+  fixedCodes: ProblemCode[];
+  fixes: { codes: ProblemCode[]; changes: string[]; byName: string | null; at: string }[];
   requisites: {
     payerName: string;
     account: string | null;
@@ -88,6 +91,10 @@ const ORDER_SELECT = {
   comment: true,
   managerActedAt: true,
   manager: { select: { name: true } },
+  fixes: {
+    select: { codes: true, changes: true, byName: true, createdAt: true },
+    orderBy: { createdAt: 'asc' },
+  },
   paymentDetails: {
     select: { payerName: true, account: true, amount: true, paidAt: true },
     orderBy: [{ paidAt: 'asc' }, { id: 'asc' }],
@@ -114,6 +121,15 @@ const toAttentionOrder = (order: SelectedOrder): AttentionOrder => ({
   problemAt: iso(order.problemAt),
   comment: order.comment,
   managerActedAt: iso(order.managerActedAt),
+  fixedCodes: fixedCodesOf(order.problem, order.problemAt, order.fixes),
+  fixes: order.fixes
+    .filter((fix) => order.problemAt !== null && fix.createdAt > order.problemAt)
+    .map((fix) => ({
+      codes: problemsOf(fix.codes.join(',')),
+      changes: fix.changes,
+      byName: fix.byName,
+      at: fix.createdAt.toISOString(),
+    })),
   requisites: order.paymentDetails.map((row) => ({
     payerName: row.payerName,
     account: row.account,

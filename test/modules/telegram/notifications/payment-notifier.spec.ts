@@ -69,6 +69,7 @@ describe('PaymentNotifier', () => {
       orderType: OrderType.REGULAR,
       channel: OrderChannel.OUR_ACCOUNT,
       managerActedAt: null,
+      problemMessageId: null,
       status,
       managerId: 7,
       createdAt: new Date(),

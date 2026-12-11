@@ -500,7 +500,10 @@ describe('DirectOrdersService', () => {
         time: '14:30',
       });
 
-      expect(orders.setPaidAt).toHaveBeenCalledWith([5], new Date('2026-01-15T12:30:00.000Z'));
+      expect(orders.setPaidAt).toHaveBeenCalledWith([5], new Date('2026-01-15T12:30:00.000Z'), {
+        telegramId: 5000000000n,
+        name: 'Христина',
+      });
       expect(result).toEqual({ paidAt: '2026-01-15T12:30:00.000Z' });
     });
 
