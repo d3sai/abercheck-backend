@@ -47,7 +47,7 @@ export interface AttentionOrder {
     amount: string;
     paidAt: string | null;
   }[];
-  attachments: { id: number; filename: string }[];
+  attachments: { id: number; filename: string; mimeType: string }[];
 }
 
 export interface OrderGroup {
@@ -99,7 +99,7 @@ const ORDER_SELECT = {
     select: { payerName: true, account: true, amount: true, paidAt: true },
     orderBy: [{ paidAt: 'asc' }, { id: 'asc' }],
   },
-  attachments: { select: { id: true, filename: true }, orderBy: { id: 'asc' } },
+  attachments: { select: { id: true, filename: true, mimeType: true }, orderBy: { id: 'asc' } },
 } satisfies Prisma.OrderSelect;
 
 type SelectedOrder = Prisma.OrderGetPayload<{ select: typeof ORDER_SELECT }>;
