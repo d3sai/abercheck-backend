@@ -25,9 +25,11 @@ describe('OrderVerificationService', () => {
   const prisma = {
     order: { findUnique: jest.fn(), findMany: jest.fn(), updateMany: jest.fn() },
     financeRequestCard: { findFirst: jest.fn() },
+    financeChatMessage: { findFirst: jest.fn() },
   };
   const sender = {
     adminChatId: ADMIN_CHAT,
+    miniAppUrl: undefined as string | undefined,
     editButtons: jest.fn(),
     sendToTopic: jest.fn(),
     send: jest.fn(),
@@ -56,7 +58,10 @@ describe('OrderVerificationService', () => {
     service = moduleRef.get(OrderVerificationService);
   });
 
-  afterEach(() => jest.resetAllMocks());
+  afterEach(() => {
+    jest.resetAllMocks();
+    sender.miniAppUrl = undefined;
+  });
 
   describe('attachControls', () => {
     it('should put the buttons on the notice and remember it', async () => {
@@ -262,6 +267,64 @@ describe('OrderVerificationService', () => {
       expect(sender.send).toHaveBeenCalledWith(9n, expect.any(String), undefined, false, {
         replyTo: 31,
       });
+    });
+
+    it('should answer the order card when there is no request card', async () => {
+      prisma.order.findUnique.mockResolvedValue(stored());
+      prisma.financeRequestCard.findFirst.mockResolvedValue(null);
+      prisma.financeChatMessage.findFirst.mockResolvedValue({ messageId: 321 });
+      sender.send.mockResolvedValue(1);
+
+      await service.problem(7, ['sum'], admin);
+
+      expect(prisma.financeChatMessage.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { chatId: 9n, requestId: 'order:0000-076454' },
+          orderBy: { createdAt: 'desc' },
+        }),
+      );
+      expect(sender.send).toHaveBeenCalledWith(9n, expect.any(String), undefined, false, {
+        replyTo: 321,
+      });
+    });
+
+    it('should prefer the request card', async () => {
+      prisma.order.findUnique.mockResolvedValue(stored());
+      prisma.financeRequestCard.findFirst.mockResolvedValue({ managerMessageId: 31 });
+      prisma.financeChatMessage.findFirst.mockResolvedValue({ messageId: 321 });
+      sender.send.mockResolvedValue(1);
+
+      await service.problem(7, ['sum'], admin);
+
+      expect(prisma.financeChatMessage.findFirst).not.toHaveBeenCalled();
+      expect(sender.send).toHaveBeenCalledWith(9n, expect.any(String), undefined, false, {
+        replyTo: 31,
+      });
+    });
+
+    it('should send on its own when no card is known', async () => {
+      prisma.order.findUnique.mockResolvedValue(stored());
+      sender.send.mockResolvedValue(1);
+
+      await service.problem(7, ['sum'], admin);
+
+      expect(sender.send).toHaveBeenCalledWith(9n, expect.any(String), undefined, false, {});
+    });
+
+    it('should add the fix button', async () => {
+      sender.miniAppUrl = 'https://app.test/tg/request';
+      prisma.order.findUnique.mockResolvedValue(stored());
+      sender.send.mockResolvedValue(1);
+
+      await service.problem(7, ['sum'], admin);
+
+      expect(sender.send).toHaveBeenCalledWith(
+        9n,
+        expect.any(String),
+        [[{ text: '✏️ Виправити', web_app: { url: 'https://app.test/tg/request?mode=fix&id=7' } }]],
+        false,
+        {},
+      );
     });
 
     it('should say the manager was not reached, and still show the problem', async () => {

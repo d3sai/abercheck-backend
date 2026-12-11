@@ -15,6 +15,7 @@ import type {
 import type { RequestCardsRepository } from '../../../src/modules/finance-sync/request-cards.repository';
 import type { RequestCreateService } from '../../../src/modules/finance-sync/request-create.service';
 import type { KitPlan } from '../../../src/modules/telegram/order-draft/kit.parser';
+import type { OrderFixService } from '../../../src/modules/miniapp/order-fix.service';
 import type { PendingOrdersService } from '../../../src/modules/miniapp/pending-orders.service';
 import type { DirectOrdersService } from '../../../src/modules/miniapp/direct-orders.service';
 import type { RequestCompletionService } from '../../../src/modules/miniapp/request-completion.service';
@@ -61,6 +62,7 @@ describe('MiniappController', () => {
   const directOrders = {};
   const pendingOrders = { submit: jest.fn() };
   const fopPayments = { access: jest.fn(), assertAllowed: jest.fn() };
+  const orderFix = { view: jest.fn(), fix: jest.fn(), addFiles: jest.fn() };
   const controller = new MiniappController(
     requests as unknown as RequestCreateService,
     finance as unknown as FinanceClient,
@@ -70,6 +72,7 @@ describe('MiniappController', () => {
     directOrders as unknown as DirectOrdersService,
     pendingOrders as unknown as PendingOrdersService,
     fopPayments as unknown as FopPaymentService,
+    orderFix as unknown as OrderFixService,
   );
 
   beforeEach(() => {
@@ -815,6 +818,24 @@ describe('MiniappController', () => {
         paidAt: '2026-11-04T12:30:00.000Z',
       });
       expect(completion.markPaid).toHaveBeenCalledWith(manager, 'req1', dto);
+    });
+  });
+
+  describe('order fix', () => {
+    it('should pass the manager and the order id to the fix service', async () => {
+      orderFix.view.mockResolvedValue({ id: 8 });
+      orderFix.fix.mockResolvedValue({ id: 8 });
+      orderFix.addFiles.mockResolvedValue({ attached: 1 });
+      const files = [{ originalname: 'a.pdf' }] as Express.Multer.File[];
+
+      await expect(controller.fixView(manager, 8)).resolves.toEqual({ id: 8 });
+      await expect(controller.fixOrder(manager, 8, { amountDue: '150' })).resolves.toEqual({
+        id: 8,
+      });
+      await expect(controller.addOrderFiles(manager, 8, files)).resolves.toEqual({ attached: 1 });
+      expect(orderFix.view).toHaveBeenCalledWith(manager, 8);
+      expect(orderFix.fix).toHaveBeenCalledWith(manager, 8, { amountDue: '150' });
+      expect(orderFix.addFiles).toHaveBeenCalledWith(manager, 8, files);
     });
   });
 

@@ -123,6 +123,24 @@ describe('FinanceCenterService.attention (integration)', () => {
     );
   });
 
+  it('should show the manager comment and when the manager acted', async () => {
+    const actedAt = ago(1);
+    const fixed = await order({
+      channel: OrderChannel.CASH,
+      createdAt: ago(3),
+      comment: 'Передав Олені',
+      problem: 'cash',
+      problemAt: ago(2),
+      managerActedAt: actedAt,
+    });
+
+    const attention = await center.attention(now);
+    const item = group(attention, 'cash').items.find((candidate) => candidate.id === fixed.id);
+    expect(item?.comment).toBe('Передав Олені');
+    expect(item?.managerActedAt).toBe(actedAt.toISOString());
+    expect(group(attention, 'requisites').title).toBe('Чужі реквізити і заборгованості');
+  });
+
   it('should list orders paid to our account until the bank brings the money', async () => {
     const waiting = await order({ channel: OrderChannel.OUR_ACCOUNT, paidAt: ago(1) });
     const paid = await order({

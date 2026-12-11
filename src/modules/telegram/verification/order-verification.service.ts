@@ -3,6 +3,7 @@ import type { InlineKeyboardButton } from 'telegraf/types';
 import { PrismaService } from '../../../common/prisma/prisma.service';
 import { type Order, OrderStatus, type Prisma } from '../../../generated/prisma/client';
 import type { Initiator } from '../../refunds/refund.events';
+import { webApp } from '../../finance-sync/request-card.messages';
 import { escapeHtml } from '../core/format';
 import { TelegramSender } from '../core/telegram-sender';
 import {
@@ -139,18 +140,34 @@ export class OrderVerificationService {
       verifiedByName: null,
     };
     await this.prisma.order.updateMany({ where: groupOf(order), data });
-    const card = await this.prisma.financeRequestCard.findFirst({
-      where: { orderIds: { has: orderId }, managerChatId: order.manager.telegramId },
-      select: { managerMessageId: true },
-    });
+    const replyTo = await this.orderCard(orderId, order.orderNumber, order.manager.telegramId);
+    const miniAppUrl = this.sender.miniAppUrl;
     const sent = await this.sender.send(
       order.manager.telegramId,
       problemNotice(order, codes),
-      undefined,
+      miniAppUrl ? [[webApp('✏️ Виправити', miniAppUrl, 'fix', String(order.id))]] : undefined,
       false,
-      card?.managerMessageId ? { replyTo: card.managerMessageId } : {},
+      replyTo ? { replyTo } : {},
     );
     return { buttons: verifyButtons({ ...order, ...data }), delivered: sent !== null };
+  }
+
+  private async orderCard(
+    orderId: number,
+    orderNumber: string,
+    chatId: bigint,
+  ): Promise<number | null> {
+    const card = await this.prisma.financeRequestCard.findFirst({
+      where: { orderIds: { has: orderId }, managerChatId: chatId },
+      select: { managerMessageId: true },
+    });
+    if (card?.managerMessageId) return card.managerMessageId;
+    const message = await this.prisma.financeChatMessage.findFirst({
+      where: { chatId, requestId: `order:${orderNumber}` },
+      orderBy: { createdAt: 'desc' },
+      select: { messageId: true },
+    });
+    return message?.messageId ?? null;
   }
 
   async reasons(orderId: number, mask?: number): Promise<VerifyResult> {

@@ -36,6 +36,8 @@ export interface AttentionOrder {
   createdAt: string;
   problems: ProblemCode[];
   problemAt: string | null;
+  comment: string | null;
+  managerActedAt: string | null;
   requisites: {
     payerName: string;
     account: string | null;
@@ -83,6 +85,8 @@ const ORDER_SELECT = {
   createdAt: true,
   problem: true,
   problemAt: true,
+  comment: true,
+  managerActedAt: true,
   manager: { select: { name: true } },
   paymentDetails: {
     select: { payerName: true, account: true, amount: true, paidAt: true },
@@ -108,6 +112,8 @@ const toAttentionOrder = (order: SelectedOrder): AttentionOrder => ({
   createdAt: order.createdAt.toISOString(),
   problems: problemsOf(order.problem),
   problemAt: iso(order.problemAt),
+  comment: order.comment,
+  managerActedAt: iso(order.managerActedAt),
   requisites: order.paymentDetails.map((row) => ({
     payerName: row.payerName,
     account: row.account,
@@ -120,7 +126,7 @@ const toAttentionOrder = (order: SelectedOrder): AttentionOrder => ({
 const MY_TURN: { key: GroupKey; title: string; channels: OrderChannel[] }[] = [
   {
     key: 'requisites',
-    title: 'Чужі реквізити і мінус',
+    title: 'Чужі реквізити і заборгованості',
     channels: [Channel.REQUISITES, Channel.FOREIGN_FOP, Channel.MINUS],
   },
   { key: 'cash', title: 'Готівка', channels: [Channel.CASH] },

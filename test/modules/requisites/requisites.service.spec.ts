@@ -51,6 +51,21 @@ describe('RequisitesService', () => {
     });
   });
 
+  describe('setAmounts', () => {
+    it('should change the amounts and stamp the manager action', async () => {
+      orderRequisite.update.mockResolvedValue({ id: 3, orderId: 8 });
+      $transaction.mockImplementation((operations: unknown[]) => Promise.all(operations));
+
+      await service.setAmounts([{ id: 3, amount: '150.00' }]);
+
+      expect(orderRequisite.update).toHaveBeenCalledWith({
+        where: { id: 3 },
+        data: { amount: '150.00' },
+      });
+      expect($executeRaw.mock.calls.map((call: unknown[]) => call.slice(2))).toEqual([[[8]]]);
+    });
+  });
+
   describe('addMany', () => {
     it('should create one row per item, in order, stamped with who added them', async () => {
       orderRequisite.create.mockImplementation(({ data }: { data: object }) => ({

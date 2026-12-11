@@ -10,6 +10,7 @@ import { FopPaymentService } from './fop-payment.service';
 import { MiniappAuthGuard } from './miniapp-auth.guard';
 import { MiniappController } from './miniapp.controller';
 import { MiniappUpdate } from './miniapp.update';
+import { OrderFixService } from './order-fix.service';
 import { PendingOrdersService } from './pending-orders.service';
 import { RequestCompletionService } from './request-completion.service';
 
@@ -32,6 +33,7 @@ import { RequestCompletionService } from './request-completion.service';
     DirectOrdersService,
     FopPaymentService,
     PendingOrdersService,
+    OrderFixService,
     MiniappUpdate,
   ],
 })

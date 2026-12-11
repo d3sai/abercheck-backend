@@ -80,6 +80,15 @@ export class RequisitesService {
     await markManagerActed(this.prisma, [...new Set(updated.map((row) => row.orderId))]);
   }
 
+  async setAmounts(changes: { id: number; amount: string }[]): Promise<void> {
+    const updated = await this.prisma.$transaction(
+      changes.map(({ id, amount }) =>
+        this.prisma.orderRequisite.update({ where: { id }, data: { amount } }),
+      ),
+    );
+    await markManagerActed(this.prisma, [...new Set(updated.map((row) => row.orderId))]);
+  }
+
   list(orderId: number): Promise<OrderRequisite[]> {
     return this.prisma.orderRequisite.findMany({
       where: { orderId },

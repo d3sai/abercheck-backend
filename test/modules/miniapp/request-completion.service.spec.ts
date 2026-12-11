@@ -143,6 +143,7 @@ describe('RequestCompletionService', () => {
     progress: jest.fn(),
     forOrders: jest.fn(),
     setPaidAt: jest.fn(),
+    setAmounts: jest.fn(),
   };
   const sender = {
     miniAppUrl: undefined as string | undefined,
@@ -1704,6 +1705,92 @@ describe('RequestCompletionService', () => {
         due: '200000.00',
       });
       expect(logError).toHaveBeenCalled();
+    });
+  });
+
+  describe('editPaymentAmounts', () => {
+    const done = { ...card, completedAt: new Date('2026-11-04T10:00:00Z'), orderIds: [10, 11] };
+    const requisite = (id: number, amount: string) => ({
+      id,
+      orderId: 10,
+      payerName: 'Іван',
+      amount: new Prisma.Decimal(amount),
+      paidAt: null,
+    });
+
+    beforeEach(() => {
+      cards.byRequestId.mockResolvedValue(done);
+      requisites.forOrders.mockResolvedValue([requisite(7, '700'), requisite(8, '300')]);
+      requisites.setAmounts.mockResolvedValue(undefined);
+      orders.numbersByIds.mockResolvedValue(['0000-070217', '0000-070218']);
+      view('foreign_fop');
+    });
+
+    it('should reopen a closed request the new sum no longer covers', async () => {
+      cards.byRequestId.mockResolvedValue({ ...done, closedAt: new Date('2026-11-05T10:00:00Z') });
+      requisites.progress.mockResolvedValue({
+        paid: new Prisma.Decimal('100'),
+        due: new Prisma.Decimal('150'),
+      });
+
+      const result = await service.editPaymentAmounts(manager, 'req1', [{ id: 7, amount: '100' }]);
+
+      expect(requisites.setAmounts).toHaveBeenCalledWith([{ id: 7, amount: '100' }]);
+      expect(cards.releaseClosing).toHaveBeenCalledWith('req1');
+      expect(cards.claimClosing).not.toHaveBeenCalled();
+      expect(result).toEqual({ paid: '100.00', due: '150.00' });
+      expect(sender.editMessage).toHaveBeenCalled();
+      expect(sender.sendToTopic).not.toHaveBeenCalled();
+    });
+
+    it('should read the card again before it decides on closing', async () => {
+      cards.byRequestId.mockResolvedValue({ ...done, closedAt: new Date('2026-11-05T10:00:00Z') });
+      requisites.progress.mockResolvedValue({
+        paid: new Prisma.Decimal('100'),
+        due: new Prisma.Decimal('150'),
+      });
+
+      await service.syncClosing(done);
+
+      expect(cards.releaseClosing).toHaveBeenCalledWith('req1');
+    });
+
+    it('should close the request the new sum covers', async () => {
+      requisites.progress.mockResolvedValue({
+        paid: new Prisma.Decimal('150'),
+        due: new Prisma.Decimal('150'),
+      });
+
+      await service.editPaymentAmounts(manager, 'req1', [{ id: 8, amount: '450' }]);
+
+      expect(cards.claimClosing).toHaveBeenCalledWith('req1', expect.any(Date));
+      expect(cards.releaseClosing).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['nothing changed', [{ id: 7, amount: '700' }], 'Ви нічого не змінили.'],
+      [
+        'a payment of another request',
+        [{ id: 99, amount: '10' }],
+        'Платіж не належить цьому запиту.',
+      ],
+    ])('should answer 400 and store nothing for %s', async (_, rows, message) => {
+      const error = await failure(service.editPaymentAmounts(manager, 'req1', rows));
+
+      expect(error).toMatchObject({ status: HttpStatus.BAD_REQUEST, code: 'invalid-request' });
+      expect(error.message).toBe(message);
+      expect(requisites.setAmounts).not.toHaveBeenCalled();
+    });
+
+    it('should answer 404 for the request of another manager', async () => {
+      cards.byRequestId.mockResolvedValue({ ...done, managerId: 9 });
+
+      const error = await failure(
+        service.editPaymentAmounts(manager, 'req1', [{ id: 7, amount: '100' }]),
+      );
+
+      expect(error).toMatchObject({ status: HttpStatus.NOT_FOUND, code: 'not-found' });
+      expect(requisites.setAmounts).not.toHaveBeenCalled();
     });
   });
 

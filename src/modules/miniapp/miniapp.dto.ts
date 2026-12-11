@@ -8,6 +8,8 @@ import {
   IsInt,
   IsOptional,
   IsString,
+  IsUrl,
+  Matches,
   MaxLength,
   ValidateNested,
 } from 'class-validator';
@@ -233,6 +235,43 @@ export class PaymentTimesMiniappDto {
   @ValidateNested({ each: true })
   @Type(() => PaymentTimeDto)
   payments!: PaymentTimeDto[];
+}
+
+class PaymentAmountDto {
+  @IsInt()
+  id!: number;
+
+  @Matches(MONEY_PATTERN, { message: 'Вкажіть суму числом, до копійок: 6158.41' })
+  amount!: string;
+}
+
+export class OrderFixMiniappDto {
+  @IsOptional()
+  @Matches(MONEY_PATTERN, { message: 'Вкажіть суму числом, до копійок: 6158.41' })
+  amountDue?: string;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(50)
+  @ValidateNested({ each: true })
+  @Type(() => PaymentAmountDto)
+  amounts?: PaymentAmountDto[];
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  comment?: string;
+
+  @IsOptional()
+  @IsUrl({ require_protocol: true })
+  @MaxLength(500)
+  sheetUrl?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  period?: string;
 }
 
 const invalid = (message: string): ApiError =>
