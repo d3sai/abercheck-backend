@@ -1,6 +1,13 @@
+import { Logger } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Test } from '@nestjs/testing';
-import { Currency, MatchType, OrderStatus, Prisma } from '../../../src/generated/prisma/client';
+import {
+  Currency,
+  MatchType,
+  OrderStatus,
+  PaymentHoldReason,
+  Prisma,
+} from '../../../src/generated/prisma/client';
 import { PrismaService } from '../../../src/common/prisma/prisma.service';
 import type { CreatePaymentDto } from '../../../src/modules/payments/dto/create-payment.dto';
 import {
@@ -41,11 +48,18 @@ describe('PaymentsService', () => {
     $queryRaw: jest.fn(),
     order: { findUnique: jest.fn(), findMany: jest.fn(), update: jest.fn(), updateMany: jest.fn() },
     orderRequisite: { updateMany: jest.fn() },
-    payment: { create: jest.fn(), aggregate: jest.fn(), findUnique: jest.fn(), update: jest.fn() },
+    payment: {
+      create: jest.fn(),
+      aggregate: jest.fn(),
+      findUnique: jest.fn(),
+      update: jest.fn(),
+      findMany: jest.fn(),
+      updateMany: jest.fn(),
+    },
     refund: { aggregate: jest.fn() },
   };
   const prisma = {
-    payment: { findUnique: jest.fn() },
+    payment: { findUnique: jest.fn(), update: jest.fn() },
     $transaction: jest.fn<Promise<unknown>, [(client: typeof tx) => Promise<unknown>]>((callback) =>
       callback(tx),
     ),
@@ -192,6 +206,66 @@ describe('PaymentsService', () => {
     expect(events.emit).toHaveBeenCalledWith(PaymentEvents.Unmatched, result);
   });
 
+  it('should hold a payment for an order that is already paid', async () => {
+    withParts([{ ...order, status: OrderStatus.PAID }]);
+
+    const result = await service.ingest(dto);
+
+    expect(result.kind).toBe('unmatched');
+    expect(tx.payment.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        orderId: null,
+        matchType: MatchType.MANUAL,
+        holdReason: PaymentHoldReason.ORDER_CLOSED,
+        reportedOrderNumber: dto.order_number,
+      }) as unknown,
+    });
+    expect(tx.payment.aggregate).not.toHaveBeenCalled();
+    expect(events.emit).toHaveBeenCalledWith(PaymentEvents.Unmatched, result);
+  });
+
+  it('should log a held payment without the client-written purpose', async () => {
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    withParts([{ ...order, status: OrderStatus.PAID }]);
+
+    await service.ingest({ ...dto, purpose_text: 'ІПН 1234567890 оплата' });
+
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0]![0])).toContain(PaymentHoldReason.ORDER_CLOSED);
+    expect(String(warn.mock.calls[0]![0])).not.toContain('1234567890');
+    warn.mockRestore();
+  });
+
+  it('should hold a payment whose number is the date in the purpose', async () => {
+    const dated = { ...dto, order_number: '0000-031126', purpose_text: 'Оплата за 03.11.26' };
+    withParts([{ ...order, orderNumber: '0000-031126', baseNumber: '0000-031126' }]);
+
+    const result = await service.ingest(dated);
+
+    expect(result.kind).toBe('unmatched');
+    expect(tx.payment.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        orderId: null,
+        holdReason: PaymentHoldReason.DATE_IN_PURPOSE,
+      }) as unknown,
+    });
+  });
+
+  it('should still settle an old debt paid in parts with a date in the purpose', async () => {
+    withParts([{ ...order, status: OrderStatus.PARTIALLY_PAID }]);
+    paidSoFar('6158.41');
+
+    const result = await service.ingest({
+      ...dto,
+      purpose_text: 'оплата за 03.11.26, 0000-066717',
+    });
+
+    expect(result.kind).toBe('recorded');
+    expect(tx.payment.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ orderId: order.id, holdReason: null }) as unknown,
+    });
+  });
+
   it('should not look up an order when the provider sent no order number', async () => {
     const result = await service.ingest({ ...dto, order_number: null });
 
@@ -227,7 +301,7 @@ describe('PaymentsService', () => {
   });
 
   it('should count paid money net of refunds', async () => {
-    withParts([{ ...order, status: OrderStatus.OVERPAID }]);
+    withParts([{ ...order, status: OrderStatus.PARTIALLY_PAID }]);
     paidSoFar('6208.41');
     tx.refund.aggregate.mockResolvedValue({ _sum: { amount: new Prisma.Decimal('50') } });
 
@@ -289,6 +363,23 @@ describe('PaymentsService', () => {
       });
     });
 
+    it('should hold a payment when every part of the number is cancelled', async () => {
+      withParts([
+        { ...order, status: OrderStatus.CANCELLED },
+        { ...second, status: OrderStatus.CANCELLED },
+      ]);
+
+      const result = await service.ingest(dto);
+
+      expect(result.kind).toBe('unmatched');
+      expect(tx.payment.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          orderId: null,
+          holdReason: PaymentHoldReason.ORDER_CLOSED,
+        }) as unknown,
+      });
+    });
+
     it('should not count a cancelled part towards what is due', async () => {
       withParts([{ ...order, status: OrderStatus.CANCELLED }, second]);
       paidSoFar('1000');
@@ -335,6 +426,75 @@ describe('PaymentsService', () => {
     });
   });
 
+  describe('dismiss', () => {
+    const admin = { telegramId: 111n, name: 'Уляна' };
+
+    it('should set aside unknown payments with the reason and who did it', async () => {
+      tx.payment.findMany.mockResolvedValue([
+        { id: 1, orderId: null },
+        { id: 2, orderId: null },
+      ]);
+      tx.payment.updateMany.mockResolvedValue({ count: 2 });
+
+      const count = await service.dismiss([1, 2], 'Переказ між своїми рахунками', admin);
+
+      expect(count).toBe(2);
+      expect(events.emit).toHaveBeenCalledWith('finance.changed');
+      expect(tx.payment.updateMany).toHaveBeenCalledWith({
+        where: { id: { in: [1, 2] }, orderId: null, dismissedAt: null },
+        data: {
+          dismissedAt: expect.any(Date) as unknown,
+          dismissedByName: 'Уляна',
+          dismissReason: 'Переказ між своїми рахунками',
+        },
+      });
+    });
+
+    it('should refuse the whole batch when one payment was attached meanwhile', async () => {
+      tx.payment.findMany.mockResolvedValue([
+        { id: 1, orderId: null },
+        { id: 2, orderId: 10 },
+      ]);
+
+      await expect(service.dismiss([1, 2], 'x', admin)).rejects.toBeInstanceOf(
+        PaymentAlreadyAttachedError,
+      );
+      expect(tx.payment.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('should refuse an unknown payment id', async () => {
+      tx.payment.findMany.mockResolvedValue([{ id: 1, orderId: null }]);
+
+      await expect(service.dismiss([1, 99], 'x', admin)).rejects.toBeInstanceOf(
+        PaymentNotFoundError,
+      );
+    });
+  });
+
+  describe('markReviewed', () => {
+    it('should remember who looked at the match', async () => {
+      prisma.payment.update.mockResolvedValue({ id: 3 });
+
+      await service.markReviewed(3, { telegramId: 111n, name: 'Уляна' });
+
+      expect(prisma.payment.update).toHaveBeenCalledWith({
+        where: { id: 3 },
+        data: { reviewedAt: expect.any(Date) as unknown, reviewedByName: 'Уляна' },
+      });
+      expect(events.emit).toHaveBeenCalledWith('finance.changed');
+    });
+  });
+
+  it('should answer an unknown payment when marking it reviewed', async () => {
+    prisma.payment.update.mockRejectedValue(
+      new Prisma.PrismaClientKnownRequestError('missing', { code: 'P2025', clientVersion: 'x' }),
+    );
+
+    await expect(service.markReviewed(404, { telegramId: 1n, name: 'x' })).rejects.toBeInstanceOf(
+      PaymentNotFoundError,
+    );
+  });
+
   describe('attach', () => {
     const unmatched = {
       id: 15,
@@ -365,6 +525,23 @@ describe('PaymentsService', () => {
         order: { status: OrderStatus.PARTIALLY_PAID },
       });
       expect(events.emit).toHaveBeenCalledWith(PaymentEvents.Recorded, result);
+    });
+
+    it('should let the financier attach a held payment to a paid order by hand', async () => {
+      tx.payment.findUnique.mockResolvedValue({
+        ...unmatched,
+        holdReason: PaymentHoldReason.ORDER_CLOSED,
+      });
+      withParts([{ ...order, status: OrderStatus.PAID }]);
+      paidSoFar('8702.50');
+
+      const result = await service.attach(15, '0000-066717');
+
+      expect(tx.payment.update).toHaveBeenCalledWith({
+        where: { id: 15 },
+        data: { orderId: order.id },
+      });
+      expect(result.kind).toBe('recorded');
     });
 
     it('should refuse to attach a payment to an order in another currency', async () => {

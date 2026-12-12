@@ -6,6 +6,7 @@ import {
   HttpStatus,
   Logger,
   Param,
+  ParseIntPipe,
   Post,
   UploadedFiles,
   UseFilters,
@@ -40,6 +41,7 @@ import {
   AddPaymentsMiniappDto,
   CreateMiniappRequestDto,
   EditMiniappRequestDto,
+  OrderFixMiniappDto,
   PaidMiniappRequestDto,
   PaymentTimesMiniappDto,
   toCreateInput,
@@ -47,8 +49,10 @@ import {
   toOrderPlan,
 } from './miniapp.dto';
 import { financeError, notFound } from './miniapp.errors';
+import { type OrderFixView, OrderFixService } from './order-fix.service';
 import { PendingOrdersService } from './pending-orders.service';
 import { type CompletionResult, RequestCompletionService } from './request-completion.service';
+import { type FopPaymentAccess, FopPaymentService } from './fop-payment.service';
 
 interface RequestResponse {
   request: FinanceRequestView;
@@ -102,6 +106,8 @@ export class MiniappController {
     private readonly completion: RequestCompletionService,
     private readonly directOrders: DirectOrdersService,
     private readonly pendingOrders: PendingOrdersService,
+    private readonly fopPayments: FopPaymentService,
+    private readonly orderFix: OrderFixService,
   ) {}
 
   @Post('requests')
@@ -129,7 +135,15 @@ export class MiniappController {
     @MiniappManager() manager: Manager,
     @Body() dto: CreateMiniappOrderDto,
   ): Promise<DirectOrdersResult> {
-    return this.pendingOrders.submit(manager, toOrderPlan(dto));
+    const order = toOrderPlan(dto);
+    if (order.kind === 'fop_payment') await this.fopPayments.assertAllowed(manager, order.plan);
+    return this.pendingOrders.submit(manager, order);
+  }
+
+  /** Whether the form offers «Скидання оплати» to this manager, with the cap and the project's FOPs. */
+  @Get('fop-payment')
+  fopPayment(@MiniappManager() manager: Manager): Promise<FopPaymentAccess> {
+    return this.fopPayments.access(manager);
   }
 
   @Get('orders/:number')
@@ -148,6 +162,35 @@ export class MiniappController {
     @Body() dto: PaidMiniappRequestDto,
   ): Promise<{ paidAt: string }> {
     return this.directOrders.markPaid(manager, number, dto);
+  }
+
+  @Get('orders/:id/fix')
+  fixView(
+    @MiniappManager() manager: Manager,
+    @Param('id', ParseIntPipe) id: number,
+  ): Promise<OrderFixView> {
+    return this.orderFix.view(manager, id);
+  }
+
+  @Post('orders/:id/fix')
+  @HttpCode(HttpStatus.OK)
+  fixOrder(
+    @MiniappManager() manager: Manager,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: OrderFixMiniappDto,
+  ): Promise<OrderFixView> {
+    return this.orderFix.fix(manager, id, dto);
+  }
+
+  @Post('orders/:id/files')
+  @UseFilters(DomainErrorFilter)
+  @UseInterceptors(FilesInterceptor('files', MAX_FILES_PER_UPLOAD, attachmentUploadOptions))
+  addOrderFiles(
+    @MiniappManager() manager: Manager,
+    @Param('id', ParseIntPipe) id: number,
+    @UploadedFiles() files: Express.Multer.File[] = [],
+  ): Promise<{ attached: number }> {
+    return this.orderFix.addFiles(manager, id, files);
   }
 
   @Get('requests/:id')

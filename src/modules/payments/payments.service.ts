@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import {
   Currency,
@@ -20,9 +20,11 @@ import {
   OrderCurrencyMismatchError,
   OrderNotFoundError,
 } from '../orders/orders.errors';
-import { isUniqueViolation } from '../../common/prisma/prisma-errors';
+import { isRecordNotFound, isUniqueViolation } from '../../common/prisma/prisma-errors';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import type { CreatePaymentDto } from './dto/create-payment.dto';
+import { FinanceEvents } from '../finance-center/finance.events';
+import { holdReasonFor } from './payment-hold';
 import {
   type IngestionResult,
   PaymentEvents,
@@ -30,11 +32,14 @@ import {
   type PaymentUnmatched,
 } from './payment-ingestion.types';
 import { PaymentAlreadyAttachedError, PaymentNotFoundError } from './payments.errors';
+import type { Initiator } from '../refunds/refund.events';
 
 const AMOUNT_QUERY = /^\d{1,12}([.,]\d{1,2})?$/;
 
 @Injectable()
 export class PaymentsService {
+  private readonly logger = new Logger(PaymentsService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly events: EventEmitter2,
@@ -102,6 +107,41 @@ export class PaymentsService {
     return result;
   }
 
+  async dismiss(ids: number[], reason: string, by: Initiator): Promise<number> {
+    const dismissed = await this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM payments WHERE id = ANY(${ids}::int[]) FOR UPDATE`;
+      const found = await tx.payment.findMany({
+        where: { id: { in: ids } },
+        select: { id: true, orderId: true },
+      });
+      const missing = ids.find((id) => !found.some((payment) => payment.id === id));
+      if (missing !== undefined) throw new PaymentNotFoundError(missing);
+      const attached = found.find((payment) => payment.orderId !== null);
+      if (attached) throw new PaymentAlreadyAttachedError(attached.id);
+      const { count } = await tx.payment.updateMany({
+        // an earlier «не стосується» keeps who decided it and why
+        where: { id: { in: ids }, orderId: null, dismissedAt: null },
+        data: { dismissedAt: new Date(), dismissedByName: by.name, dismissReason: reason },
+      });
+      return count;
+    });
+    this.events.emit(FinanceEvents.Changed);
+    return dismissed;
+  }
+
+  async markReviewed(id: number, by: Initiator): Promise<void> {
+    try {
+      await this.prisma.payment.update({
+        where: { id },
+        data: { reviewedAt: new Date(), reviewedByName: by.name },
+      });
+    } catch (error) {
+      if (isRecordNotFound(error)) throw new PaymentNotFoundError(id);
+      throw error;
+    }
+    this.events.emit(FinanceEvents.Changed);
+  }
+
   findById(id: number): Promise<Payment | null> {
     return this.prisma.payment.findUnique({ where: { id } });
   }
@@ -111,7 +151,7 @@ export class PaymentsService {
   }
 
   async findUnmatched(limit: number): Promise<{ payments: Payment[]; total: number }> {
-    const where = { orderId: null };
+    const where = { orderId: null, dismissedAt: null };
     const [payments, total] = await Promise.all([
       this.prisma.payment.findMany({ where, orderBy: { paidAt: 'desc' }, take: limit }),
       this.prisma.payment.count({ where }),
@@ -119,7 +159,7 @@ export class PaymentsService {
     return { payments, total };
   }
 
-  async findUnmatchedPage({
+  findUnmatchedPage({
     text,
     skip,
     take,
@@ -128,9 +168,28 @@ export class PaymentsService {
     skip: number;
     take: number;
   }): Promise<{ payments: Payment[]; total: number }> {
+    return this.findPage({ text, unmatchedOnly: true, skip, take });
+  }
+
+  async findPage({
+    text,
+    from,
+    to,
+    unmatchedOnly,
+    skip,
+    take,
+  }: {
+    text?: string;
+    from?: Date;
+    to?: Date;
+    unmatchedOnly: boolean;
+    skip: number;
+    take: number;
+  }): Promise<{ payments: Payment[]; total: number }> {
     const amount = text && AMOUNT_QUERY.test(text) ? text.replace(',', '.') : null;
     const where: Prisma.PaymentWhereInput = {
-      orderId: null,
+      ...(unmatchedOnly && { orderId: null, dismissedAt: null }),
+      ...((from ?? to) && { paidAt: { gte: from, lt: to } }),
       OR: text
         ? [
             { payerName: { contains: text, mode: 'insensitive' } },
@@ -162,7 +221,17 @@ export class PaymentsService {
       : [];
     const currency = dto.currency ?? Currency.UAH;
     const found = parts.length > 0 ? pickAnchor(parts) : null;
-    const anchor = found?.currency === currency ? found : null;
+    const matched = found?.currency === currency ? found : null;
+    const holdReason =
+      matched && reportedOrderNumber
+        ? holdReasonFor(parts, reportedOrderNumber, dto.purpose_text)
+        : null;
+    const anchor = holdReason ? null : matched;
+    if (holdReason) {
+      this.logger.warn(
+        `Held payment ${dto.external_transaction_id} for ${reportedOrderNumber}: ${holdReason}`,
+      );
+    }
 
     const payment = await tx.payment.create({
       data: {
@@ -176,6 +245,7 @@ export class PaymentsService {
         reportedOrderNumber,
         orderId: anchor?.id ?? null,
         matchType: anchor ? MatchType.MATCHED_BY_PROVIDER : MatchType.MANUAL,
+        holdReason,
       },
     });
     return anchor ? this.applyToGroup(tx, payment, parts) : { kind: 'unmatched', payment };

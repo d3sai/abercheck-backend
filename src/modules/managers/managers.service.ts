@@ -14,6 +14,7 @@ export interface TelegramProfile {
 export interface AccessChange {
   status?: ManagerStatus;
   role?: ManagerRole;
+  rozetka?: boolean;
 }
 
 @Injectable()

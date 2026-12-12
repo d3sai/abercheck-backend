@@ -5,6 +5,7 @@ import {
   Currency,
   type FinanceRequestCard,
   type Manager,
+  OrderChannel,
   OrderType,
   Prisma,
 } from '../../../src/generated/prisma/client';
@@ -142,6 +143,7 @@ describe('RequestCompletionService', () => {
     progress: jest.fn(),
     forOrders: jest.fn(),
     setPaidAt: jest.fn(),
+    setAmounts: jest.fn(),
   };
   const sender = {
     miniAppUrl: undefined as string | undefined,
@@ -562,6 +564,7 @@ describe('RequestCompletionService', () => {
         orderNumber: '0000-070217',
         clientName: 'ФОП Іванов',
         paidAt: kyivDateTime(2026, 11, 4),
+        channel: OrderChannel.FOREIGN_FOP,
       });
       expect(callArg(orders.create, 2)).toEqual({ notify: false, addPart: false });
       expect(callArg(requisites.addMany, 0)).toBe(10);
@@ -1705,6 +1708,95 @@ describe('RequestCompletionService', () => {
     });
   });
 
+  describe('editPaymentAmounts', () => {
+    const done = { ...card, completedAt: new Date('2026-11-04T10:00:00Z'), orderIds: [10, 11] };
+    const requisite = (id: number, amount: string) => ({
+      id,
+      orderId: 10,
+      payerName: 'Іван',
+      amount: new Prisma.Decimal(amount),
+      paidAt: null,
+    });
+
+    beforeEach(() => {
+      cards.byRequestId.mockResolvedValue(done);
+      requisites.forOrders.mockResolvedValue([requisite(7, '700'), requisite(8, '300')]);
+      requisites.setAmounts.mockResolvedValue(undefined);
+      orders.numbersByIds.mockResolvedValue(['0000-070217', '0000-070218']);
+      view('foreign_fop');
+    });
+
+    it('should reopen a closed request the new sum no longer covers', async () => {
+      cards.byRequestId.mockResolvedValue({ ...done, closedAt: new Date('2026-11-05T10:00:00Z') });
+      requisites.progress.mockResolvedValue({
+        paid: new Prisma.Decimal('100'),
+        due: new Prisma.Decimal('150'),
+      });
+
+      const result = await service.editPaymentAmounts(manager, 'req1', [{ id: 7, amount: '100' }]);
+
+      expect(requisites.setAmounts).toHaveBeenCalledWith([{ id: 7, amount: '100' }], {
+        telegramId: 555n,
+        name: 'Уляна',
+      });
+      expect(cards.releaseClosing).toHaveBeenCalledWith('req1');
+      expect(cards.claimClosing).not.toHaveBeenCalled();
+      expect(result).toEqual({ paid: '100.00', due: '150.00' });
+      expect(sender.editMessage).toHaveBeenCalled();
+      expect(sender.sendToTopic).not.toHaveBeenCalled();
+    });
+
+    it('should read the card again before it decides on closing', async () => {
+      cards.byRequestId.mockResolvedValue({ ...done, closedAt: new Date('2026-11-05T10:00:00Z') });
+      requisites.progress.mockResolvedValue({
+        paid: new Prisma.Decimal('100'),
+        due: new Prisma.Decimal('150'),
+      });
+
+      await service.syncClosing(done);
+
+      expect(cards.releaseClosing).toHaveBeenCalledWith('req1');
+    });
+
+    it('should close the request the new sum covers', async () => {
+      requisites.progress.mockResolvedValue({
+        paid: new Prisma.Decimal('150'),
+        due: new Prisma.Decimal('150'),
+      });
+
+      await service.editPaymentAmounts(manager, 'req1', [{ id: 8, amount: '450' }]);
+
+      expect(cards.claimClosing).toHaveBeenCalledWith('req1', expect.any(Date));
+      expect(cards.releaseClosing).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['nothing changed', [{ id: 7, amount: '700' }], 'Ви нічого не змінили.'],
+      [
+        'a payment of another request',
+        [{ id: 99, amount: '10' }],
+        'Платіж не належить цьому запиту.',
+      ],
+    ])('should answer 400 and store nothing for %s', async (_, rows, message) => {
+      const error = await failure(service.editPaymentAmounts(manager, 'req1', rows));
+
+      expect(error).toMatchObject({ status: HttpStatus.BAD_REQUEST, code: 'invalid-request' });
+      expect(error.message).toBe(message);
+      expect(requisites.setAmounts).not.toHaveBeenCalled();
+    });
+
+    it('should answer 404 for the request of another manager', async () => {
+      cards.byRequestId.mockResolvedValue({ ...done, managerId: 9 });
+
+      const error = await failure(
+        service.editPaymentAmounts(manager, 'req1', [{ id: 7, amount: '100' }]),
+      );
+
+      expect(error).toMatchObject({ status: HttpStatus.NOT_FOUND, code: 'not-found' });
+      expect(requisites.setAmounts).not.toHaveBeenCalled();
+    });
+  });
+
   describe('editPaymentTimes', () => {
     const done = { ...card, completedAt: new Date('2026-11-04T10:00:00Z'), orderIds: [10, 11] };
     const requisite = (id: number, paidAt: Date | null, payerName = 'Іван') => ({
@@ -1736,10 +1828,13 @@ describe('RequestCompletionService', () => {
 
       expect(result).toEqual({ changed: 2 });
       expect(requisites.forOrders).toHaveBeenCalledWith([10, 11]);
-      expect(requisites.setPaidAt).toHaveBeenCalledWith([
-        { id: 7, paidAt: kyivDateTime(2026, 11, 4, 14, 30) },
-        { id: 8, paidAt: kyivDateTime(2026, 11, 5, 9, 5) },
-      ]);
+      expect(requisites.setPaidAt).toHaveBeenCalledWith(
+        [
+          { id: 7, paidAt: kyivDateTime(2026, 11, 4, 14, 30) },
+          { id: 8, paidAt: kyivDateTime(2026, 11, 5, 9, 5) },
+        ],
+        { telegramId: 555n, name: 'Уляна' },
+      );
       expect(orders.setPaidAt).not.toHaveBeenCalled();
       const [topic, html, , options] = sender.sendToTopic.mock.calls[0] as unknown[];
       expect([topic, options]).toEqual(['payments', { replyTo: 31 }]);
@@ -1757,9 +1852,10 @@ describe('RequestCompletionService', () => {
         ],
       });
 
-      expect(requisites.setPaidAt).toHaveBeenCalledWith([
-        { id: 8, paidAt: kyivDateTime(2026, 11, 5, 9, 5) },
-      ]);
+      expect(requisites.setPaidAt).toHaveBeenCalledWith(
+        [{ id: 8, paidAt: kyivDateTime(2026, 11, 5, 9, 5) }],
+        { telegramId: 555n, name: 'Уляна' },
+      );
     });
 
     it.each([
@@ -1836,7 +1932,10 @@ describe('RequestCompletionService', () => {
       const result = await service.markPaid(manager, 'req1', when);
 
       expect(result).toEqual({ paidAt: paidAt.toISOString() });
-      expect(orders.setPaidAt).toHaveBeenCalledWith([10, 11], paidAt);
+      expect(orders.setPaidAt).toHaveBeenCalledWith([10, 11], paidAt, {
+        telegramId: 555n,
+        name: 'Уляна',
+      });
       expect(requisites.fillPaidAt).toHaveBeenCalledWith([10, 11], paidAt);
       const [chat, message, html, buttons] = sender.editMessage.mock.calls[0] as unknown[];
       expect([chat, message, buttons]).toEqual([
@@ -1851,7 +1950,10 @@ describe('RequestCompletionService', () => {
     it('should take a payment at Kyiv midnight', async () => {
       await service.markPaid(manager, 'req1', { date: '2026-11-04', time: '00:00' });
 
-      expect(orders.setPaidAt).toHaveBeenCalledWith([10, 11], kyivDateTime(2026, 11, 4));
+      expect(orders.setPaidAt).toHaveBeenCalledWith([10, 11], kyivDateTime(2026, 11, 4), {
+        telegramId: 555n,
+        name: 'Уляна',
+      });
     });
 
     it('should answer 404 for the request of another manager', async () => {
@@ -1877,7 +1979,10 @@ describe('RequestCompletionService', () => {
 
       await service.markPaid(manager, 'req1', when);
 
-      expect(orders.setPaidAt).toHaveBeenCalledWith([10, 11], paidAt);
+      expect(orders.setPaidAt).toHaveBeenCalledWith([10, 11], paidAt, {
+        telegramId: 555n,
+        name: 'Уляна',
+      });
     });
 
     it.each<RequestKind>(['card', 'minus'])(
@@ -1890,7 +1995,10 @@ describe('RequestCompletionService', () => {
         await service.markPaid(manager, 'req1', when);
 
         expect(cards.claimClosing).not.toHaveBeenCalled();
-        expect(orders.setPaidAt).toHaveBeenCalledWith([10, 11], paidAt);
+        expect(orders.setPaidAt).toHaveBeenCalledWith([10, 11], paidAt, {
+          telegramId: 555n,
+          name: 'Уляна',
+        });
         expect(requisites.fillPaidAt).toHaveBeenCalledWith([10, 11], paidAt);
         const [, , html, buttons] = sender.editMessage.mock.calls[0] as unknown[];
         expect(html).toContain('✅ Оплачено 04.11.2026 14:30');

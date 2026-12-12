@@ -1,8 +1,11 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import type { InlineKeyboardButton } from 'telegraf/types';
 import { PrismaService } from '../../../common/prisma/prisma.service';
 import { type Order, OrderStatus, type Prisma } from '../../../generated/prisma/client';
 import type { Initiator } from '../../refunds/refund.events';
+import { FinanceEvents } from '../../finance-center/finance.events';
+import { webApp } from '../../finance-sync/request-card.messages';
 import { escapeHtml } from '../core/format';
 import { TelegramSender } from '../core/telegram-sender';
 import {
@@ -10,6 +13,7 @@ import {
   type ProblemCode,
   type VerifyState,
   controlsMessage,
+  fixedCodesOf,
   maskOf,
   problemNotice,
   problemsOf,
@@ -31,9 +35,32 @@ const STATE_SELECT = {
   problemAt: true,
   problemByName: true,
   verifyMessageId: true,
+  fixes: { select: { codes: true, createdAt: true, byName: true }, orderBy: { createdAt: 'asc' } },
 } as const;
 
 type Stored = VerifyState & { verifyMessageId: number | null };
+
+interface Fix {
+  codes: string[];
+  createdAt: Date;
+  byName: string | null;
+}
+
+function withFixes<T extends VerifyState>({
+  fixes,
+  ...order
+}: T & { fixes?: Fix[] }): Omit<T, 'fixes'> & VerifyState {
+  const after = (fixes ?? []).filter(
+    (fix) => order.problemAt === null || fix.createdAt > order.problemAt,
+  );
+  const last = after.at(-1);
+  return {
+    ...order,
+    fixed: fixedCodesOf(order.problem, order.problemAt, after),
+    fixedByName: last?.byName ?? null,
+    fixedAt: last?.createdAt ?? null,
+  };
+}
 
 const groupOf = (order: Stored): Prisma.OrderWhereInput =>
   order.verifyMessageId === null ? { id: order.id } : { verifyMessageId: order.verifyMessageId };
@@ -45,6 +72,7 @@ export class OrderVerificationService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly sender: TelegramSender,
+    private readonly events: EventEmitter2,
   ) {}
 
   async attachControls(
@@ -103,6 +131,7 @@ export class OrderVerificationService {
       problemByName: null,
     };
     await this.prisma.order.updateMany({ where: groupOf(order), data });
+    this.events.emit(FinanceEvents.Changed);
     return { buttons: verifyButtons({ ...order, ...data }) };
   }
 
@@ -111,6 +140,7 @@ export class OrderVerificationService {
     if (!order) return NOT_FOUND;
     const data = { verifiedAt: null, verifiedByName: null };
     await this.prisma.order.updateMany({ where: groupOf(order), data });
+    this.events.emit(FinanceEvents.Changed);
     return { buttons: verifyButtons({ ...order, ...data }) };
   }
 
@@ -127,10 +157,23 @@ export class OrderVerificationService {
         clientName: true,
         amountDue: true,
         currency: true,
+        problemMessageId: true,
         manager: { select: { telegramId: true } },
       },
     });
     if (!order) return NOT_FOUND;
+    const previous = problemsOf(order.problem);
+    if (order.problemMessageId !== null && previous.length > 0) {
+      const fixed = fixedCodesOf(order.problem, order.problemAt, order.fixes ?? []);
+      await this.sender.editMessage(
+        order.manager.telegramId,
+        order.problemMessageId,
+        `${problemNotice(order, previous, fixed)}\n\n↪️ Замінено новим повідомленням нижче`,
+        undefined,
+      );
+    } else if (order.problemMessageId !== null) {
+      await this.sender.editButtons(order.manager.telegramId, order.problemMessageId, []);
+    }
     const data = {
       problem: codes.join(','),
       problemAt: new Date(),
@@ -139,18 +182,41 @@ export class OrderVerificationService {
       verifiedByName: null,
     };
     await this.prisma.order.updateMany({ where: groupOf(order), data });
-    const card = await this.prisma.financeRequestCard.findFirst({
-      where: { orderIds: { has: orderId }, managerChatId: order.manager.telegramId },
-      select: { managerMessageId: true },
-    });
+    const replyTo = await this.orderCard(orderId, order.orderNumber, order.manager.telegramId);
+    const miniAppUrl = this.sender.miniAppUrl;
     const sent = await this.sender.send(
       order.manager.telegramId,
       problemNotice(order, codes),
-      undefined,
+      miniAppUrl ? [[webApp('✏️ Виправити', miniAppUrl, 'fix', String(order.id))]] : undefined,
       false,
-      card?.managerMessageId ? { replyTo: card.managerMessageId } : {},
+      replyTo ? { replyTo } : {},
     );
+    if (sent !== null) {
+      await this.prisma.order.updateMany({
+        where: groupOf(order),
+        data: { problemMessageId: sent },
+      });
+    }
+    this.events.emit(FinanceEvents.Changed);
     return { buttons: verifyButtons({ ...order, ...data }), delivered: sent !== null };
+  }
+
+  private async orderCard(
+    orderId: number,
+    orderNumber: string,
+    chatId: bigint,
+  ): Promise<number | null> {
+    const card = await this.prisma.financeRequestCard.findFirst({
+      where: { orderIds: { has: orderId }, managerChatId: chatId },
+      select: { managerMessageId: true },
+    });
+    if (card?.managerMessageId) return card.managerMessageId;
+    const message = await this.prisma.financeChatMessage.findFirst({
+      where: { chatId, requestId: `order:${orderNumber}` },
+      orderBy: { createdAt: 'desc' },
+      select: { messageId: true },
+    });
+    return message?.messageId ?? null;
   }
 
   async reasons(orderId: number, mask?: number): Promise<VerifyResult> {
@@ -197,7 +263,11 @@ export class OrderVerificationService {
     }));
   }
 
-  private stored(orderId: number): Promise<Stored | null> {
-    return this.prisma.order.findUnique({ where: { id: orderId }, select: STATE_SELECT });
+  private async stored(orderId: number): Promise<Stored | null> {
+    const order = await this.prisma.order.findUnique({
+      where: { id: orderId },
+      select: STATE_SELECT,
+    });
+    return order && withFixes(order);
   }
 }

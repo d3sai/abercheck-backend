@@ -4,6 +4,7 @@ import {
   Prisma,
   type Order,
   type OrderRequisite,
+  OrderChannel,
 } from '../../../../src/generated/prisma/client';
 import {
   adminRequisitesMessage,
@@ -69,6 +70,9 @@ const order = (overrides: Partial<Order> = {}): Order => ({
   problemByName: null,
   verifyMessageId: null,
   orderType: OrderType.REGULAR,
+  channel: OrderChannel.OUR_ACCOUNT,
+  managerActedAt: null,
+  problemMessageId: null,
   status: 'AWAITING_PAYMENT',
   managerId: 7,
   createdAt: new Date('2026-09-07T11:59:00Z'),

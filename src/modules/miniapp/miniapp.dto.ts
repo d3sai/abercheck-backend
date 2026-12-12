@@ -8,6 +8,8 @@ import {
   IsInt,
   IsOptional,
   IsString,
+  IsUrl,
+  Matches,
   MaxLength,
   ValidateNested,
 } from 'class-validator';
@@ -32,6 +34,7 @@ import {
   parseOrderNumber,
   parsePartNumber,
 } from '../telegram/order-draft/order-draft.parsers';
+import type { FopPaymentPlan } from './fop-payment.service';
 
 // Mirror finance-backend internal-requests.dto.ts
 const MAX_ORDERS = 20;
@@ -232,6 +235,43 @@ export class PaymentTimesMiniappDto {
   @ValidateNested({ each: true })
   @Type(() => PaymentTimeDto)
   payments!: PaymentTimeDto[];
+}
+
+class PaymentAmountDto {
+  @IsInt()
+  id!: number;
+
+  @Matches(MONEY_PATTERN, { message: 'Вкажіть суму числом, до копійок: 6158.41' })
+  amount!: string;
+}
+
+export class OrderFixMiniappDto {
+  @IsOptional()
+  @Matches(MONEY_PATTERN, { message: 'Вкажіть суму числом, до копійок: 6158.41' })
+  amountDue?: string;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(50)
+  @ValidateNested({ each: true })
+  @Type(() => PaymentAmountDto)
+  amounts?: PaymentAmountDto[];
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  comment?: string;
+
+  @IsOptional()
+  @IsUrl({ require_protocol: true })
+  @MaxLength(500)
+  sheetUrl?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  period?: string;
 }
 
 const invalid = (message: string): ApiError =>
@@ -461,7 +501,7 @@ export class MiniappKitItemDto {
   amount!: string;
 }
 
-const ORDER_PAYMENT_KINDS = ['kit', 'cash', 'foreign'] as const;
+const ORDER_PAYMENT_KINDS = ['kit', 'cash', 'foreign', 'fop_payment'] as const;
 export type OrderPaymentKind = (typeof ORDER_PAYMENT_KINDS)[number];
 
 /** Shape only; the per-kind rules live in `toOrderPlan`. */
@@ -523,6 +563,17 @@ export class CreateMiniappOrderDto {
   @IsBoolean()
   withPercent?: boolean;
 
+  /** Fop payment: our FOP or TOV from the project's list */
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  fop?: string;
+
+  /** Fop payment */
+  @IsOptional()
+  @IsBoolean()
+  officialDocs?: boolean;
+
   @IsString()
   @MaxLength(10)
   date!: string;
@@ -541,7 +592,8 @@ export class CreateMiniappOrderDto {
 export type OrderPlan =
   | { kind: 'kit'; plan: KitPlan }
   | { kind: 'cash'; plan: CashPlan }
-  | { kind: 'foreign'; plan: ForeignPlan };
+  | { kind: 'foreign'; plan: ForeignPlan }
+  | { kind: 'fop_payment'; plan: FopPaymentPlan };
 
 function orderNumber(value: string | undefined): string {
   const number = parseOrderNumber(value ?? '');
@@ -610,6 +662,23 @@ export function toOrderPlan(dto: CreateMiniappOrderDto, now = new Date()): Order
 
   const number = orderNumber(dto.orderNumber);
   const amount = new Prisma.Decimal(money(dto.amount));
+  if (dto.kind === 'fop_payment') {
+    if (dto.officialDocs === undefined) {
+      throw invalid('Вкажіть, чи потрібні офіційні документи.');
+    }
+    return {
+      kind: 'fop_payment',
+      plan: {
+        number,
+        amount,
+        fop: requiredText(dto.fop, 'Оберіть ФОП чи ТОВ.'),
+        officialDocs: dto.officialDocs,
+        paidAt: required(),
+        comment,
+        warnings: [],
+      },
+    };
+  }
   const rate = requiredRateValue(dto.rate);
   if (dto.kind === 'cash') {
     return {

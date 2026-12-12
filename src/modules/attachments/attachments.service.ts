@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { InjectBot } from 'nestjs-telegraf';
 import { Telegraf } from 'telegraf';
 import type { Convenience, Message } from 'telegraf/types';
@@ -16,6 +17,8 @@ import {
 } from '../telegram/core/format';
 import { formatRate } from '../telegram/notifications/order-templates';
 import { AttachmentNotFoundError, AttachmentStorageError } from './attachments.errors';
+import { markManagerActed } from '../orders/order-ledger';
+import { OrderEvents } from '../orders/order.events';
 
 type CaptionOrder = Pick<
   Order,
@@ -65,6 +68,7 @@ export class AttachmentsService {
     private readonly prisma: PrismaService,
     @InjectBot() private readonly bot: Telegraf,
     config: ConfigService<EnvironmentVariables, true>,
+    private readonly events: EventEmitter2,
   ) {
     this.storageChatId = config.get('TELEGRAM_ADMIN_CHAT_ID', { infer: true });
     this.storageThreadId = optionalPositiveInt(config, 'TELEGRAM_TOPIC_PAYMENTS_ID');
@@ -90,7 +94,7 @@ export class AttachmentsService {
   ): Promise<OrderAttachment[]> {
     const anchor = await this.anchorOf(order.id);
     // in parallel: one by one, a few phone photos outlast the Mini App's wait for the upload
-    return Promise.all(
+    const saved = await Promise.all(
       files.map((file) =>
         this.store(
           order,
@@ -111,6 +115,13 @@ export class AttachmentsService {
         ),
       ),
     );
+    await markManagerActed(this.prisma, [order.id]);
+    this.reportFiles(
+      order.id,
+      files.map((file) => file.originalname),
+      uploader,
+    );
+    return saved;
   }
 
   async saveFromTelegram(
@@ -146,7 +157,22 @@ export class AttachmentsService {
         )),
       );
     }
+    await markManagerActed(this.prisma, [order.id]);
+    this.reportFiles(
+      order.id,
+      files.map((file) => file.filename),
+      uploader,
+    );
     return attachments;
+  }
+
+  private reportFiles(orderId: number, names: string[], by: Initiator): void {
+    this.events.emit(OrderEvents.ManagerChanged, {
+      orderIds: [orderId],
+      codes: ['receipt', 'processing'],
+      changes: [`додано файли: ${names.join(', ')}`],
+      by,
+    });
   }
 
   private async saveGroup(

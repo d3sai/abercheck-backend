@@ -6,6 +6,8 @@ import {
   type VerifyState,
   codesOf,
   digestMessage,
+  fixedCodesOf,
+  fixReport,
   maskOf,
   problemNotice,
   problemsOf,
@@ -65,6 +67,79 @@ describe('verifyButtons', () => {
       [button('⚠️ Квитанція в обробці · Ірина · 18:10 23.11.2026', 'vf:bad:7')],
       [button('✅ Звірено', 'vf:ok:7')],
     ]);
+  });
+
+  it('should show what is left while the manager fixes the reasons', () => {
+    expect(
+      verifyButtons(
+        state({
+          problem: 'date,sum',
+          problemAt: kyivDateTime(2026, 11, 23, 18, 10),
+          problemByName: 'Ірина',
+          fixed: ['sum'],
+        }),
+      ),
+    ).toEqual([
+      [button('⏳ Немає дати · ✅ 1 з 2', 'vf:bad:7')],
+      [button('✅ Звірено', 'vf:ok:7')],
+    ]);
+  });
+
+  it('should show who fixed everything and when', () => {
+    expect(
+      verifyButtons(
+        state({
+          problem: 'date,sum',
+          problemAt: kyivDateTime(2026, 11, 23, 18, 10),
+          problemByName: 'Ірина',
+          fixed: ['sum', 'date'],
+          fixedByName: 'Уляна',
+          fixedAt: kyivDateTime(2026, 11, 24, 9, 5),
+        }),
+      ),
+    ).toEqual([
+      [button('✏️ Виправлено · Уляна · 09:05 24.11.2026', 'vf:bad:7')],
+      [button('✅ Звірено', 'vf:ok:7')],
+    ]);
+  });
+});
+
+describe('fixedCodesOf', () => {
+  it('should count only the reasons fixed after the problem was flagged', () => {
+    const problemAt = kyivDateTime(2026, 11, 23, 18, 10);
+    expect(
+      fixedCodesOf('date,sum,receipt', problemAt, [
+        { codes: ['date'], createdAt: kyivDateTime(2026, 11, 23, 17, 0) },
+        { codes: ['sum', 'period'], createdAt: kyivDateTime(2026, 11, 23, 19, 0) },
+        { codes: ['receipt'], createdAt: kyivDateTime(2026, 11, 23, 20, 0) },
+      ]),
+    ).toEqual(['sum', 'receipt']);
+  });
+});
+
+describe('fixReport', () => {
+  const report = (remaining: Parameters<typeof fixReport>[0]['remaining']) =>
+    fixReport({
+      orderNumbers: ['0000-1', '0000-2'],
+      managerName: 'Уляна <b>',
+      changes: ['сума замовлення 123 → 150 грн', 'коментар: «a < b»'],
+      remaining,
+    });
+
+  it('should list the changes and what is left', () => {
+    expect(report(['date'])).toBe(
+      [
+        '✏️ <b>Виправлення</b> · № 0000-1, 0000-2',
+        '• сума замовлення 123 → 150 грн',
+        '• коментар: «a &lt; b»',
+        'Менеджер: Уляна &lt;b&gt;',
+        '⏳ Залишилось: немає дати',
+      ].join('\n'),
+    );
+  });
+
+  it('should say when everything is fixed', () => {
+    expect(report([])).toContain('✅ Усі проблеми виправлено, можна звіряти');
   });
 });
 
@@ -127,6 +202,22 @@ describe('problemNotice', () => {
         ['processing'],
       ),
     ).toBe('⚠️ Фінансист: № 0000-076454 (Берчатова Л.О., 13 309 грн): квитанція в обробці');
+  });
+
+  it('should mark the fixed reasons and keep the notice short until then', () => {
+    const order = {
+      orderNumber: '1',
+      clientName: 'К',
+      amountDue: new Prisma.Decimal('1'),
+      currency: Currency.UAH,
+    };
+    expect(problemNotice(order, ['date', 'sum'], ['sum'])).toBe(
+      '⚠️ Фінансист: № 1 (К, 1 грн):\n⏳ немає дати\n✅ сума не збігається',
+    );
+    expect(problemNotice(order, ['date', 'sum'], ['sum', 'date'])).toBe(
+      '⚠️ Фінансист: № 1 (К, 1 грн):\n✅ немає дати\n✅ сума не збігається\n\n✅ Надіслано фінансисту на звірку',
+    );
+    expect(problemNotice(order, ['date'], [])).toBe('⚠️ Фінансист: № 1 (К, 1 грн): немає дати');
   });
 
   it('should escape the client name', () => {

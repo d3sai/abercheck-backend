@@ -13,7 +13,7 @@ export interface Totals {
 export interface Snapshot {
   statusCounts: Record<OrderStatus, number>;
   outstanding: Totals;
-  unmatched: Totals;
+  unmatched: Totals & { inOtherCurrency: number };
 }
 
 export interface PeriodRange {
@@ -50,15 +50,18 @@ export class StatsService {
 
   async snapshot(managerId?: number): Promise<Snapshot> {
     const unpaid = { status: { in: UNPAID_STATUSES }, managerId, currency: Currency.UAH };
-    const [groups, due, paid, refunded, unmatched] = await Promise.all([
+    const [groups, due, paid, refunded, unmatched, unmatchedOther] = await Promise.all([
       this.prisma.order.groupBy({ by: ['status'], where: { managerId }, _count: { _all: true } }),
       this.prisma.order.aggregate({ where: unpaid, _count: true, _sum: { amountDue: true } }),
       this.prisma.payment.aggregate({ where: { order: unpaid }, _sum: { amount: true } }),
       this.prisma.refund.aggregate({ where: { order: unpaid }, _sum: { amount: true } }),
       this.prisma.payment.aggregate({
-        where: { orderId: null, currency: Currency.UAH },
+        where: { orderId: null, dismissedAt: null, currency: Currency.UAH },
         _count: true,
         _sum: { amount: true },
+      }),
+      this.prisma.payment.count({
+        where: { orderId: null, dismissedAt: null, currency: { not: Currency.UAH } },
       }),
     ]);
 
@@ -73,7 +76,11 @@ export class StatsService {
     return {
       statusCounts,
       outstanding: { count: due._count, amount: owed },
-      unmatched: { count: unmatched._count, amount: unmatched._sum.amount ?? zero() },
+      unmatched: {
+        count: unmatched._count + unmatchedOther,
+        amount: unmatched._sum.amount ?? zero(),
+        inOtherCurrency: unmatchedOther,
+      },
     };
   }
 
@@ -86,6 +93,7 @@ export class StatsService {
         select: {
           amount: true,
           paidAt: true,
+          dismissedAt: true,
           order: { select: { status: true, manager: { select: { id: true, name: true } } } },
         },
       }),
@@ -109,9 +117,9 @@ export class StatsService {
     const byManager = new Map<number, Totals & { managerId: number; name: string }>();
     const total: Totals = { count: 0, amount: zero() };
 
-    for (const { amount, paidAt, order } of payments) {
+    for (const { amount, paidAt, order, dismissedAt } of payments) {
       add(total, amount);
-      byBucket[order?.status ?? 'UNMATCHED'] += 1;
+      if (order || !dismissedAt) byBucket[order?.status ?? 'UNMATCHED'] += 1;
       const day = daily.get(kyivDate(paidAt));
       if (day) {
         add(day, amount);

@@ -47,16 +47,32 @@ const foreign: OrderPlan = {
   },
 };
 
+const fopPayment: OrderPlan = {
+  kind: 'fop_payment',
+  plan: {
+    number: '0000-078381',
+    amount: dec('1999.5'),
+    fop: 'ФОП Гук В.С',
+    officialDocs: false,
+    paidAt,
+    comment: null,
+    warnings: [],
+  },
+};
+
 const roundTrip = (order: OrderPlan) =>
   fromStoredPlan(JSON.parse(JSON.stringify(toStoredPlan(order))) as unknown);
 
 describe('pending order plan', () => {
-  it.each([kit, cash, foreign])('should round-trip a $kind plan through JSON', (order) => {
-    const back = roundTrip(order)!;
+  it.each([kit, cash, foreign, fopPayment])(
+    'should round-trip a $kind plan through JSON',
+    (order) => {
+      const back = roundTrip(order)!;
 
-    expect(back.kind).toBe(order.kind);
-    expect(JSON.stringify(toStoredPlan(back))).toBe(JSON.stringify(toStoredPlan(order)));
-  });
+      expect(back.kind).toBe(order.kind);
+      expect(JSON.stringify(toStoredPlan(back))).toBe(JSON.stringify(toStoredPlan(order)));
+    },
+  );
 
   it('should bring amounts back as Decimal and dates back as Date', () => {
     const back = roundTrip(kit)!;
@@ -65,6 +81,14 @@ describe('pending order plan', () => {
     expect(back.plan.total).toBeInstanceOf(Prisma.Decimal);
     expect(back.plan.items[1]!.amount.equals(dec('480'))).toBe(true);
     expect(back.plan.paidAt!.getTime()).toBe(paidAt.getTime());
+  });
+
+  it('should bring a fop payment back with a Decimal sum and a Date', () => {
+    const back = roundTrip(fopPayment)!;
+
+    if (back.kind !== 'fop_payment') throw new Error('expected fop_payment');
+    expect(back.plan.amount).toBeInstanceOf(Prisma.Decimal);
+    expect(back.plan.paidAt).toBeInstanceOf(Date);
   });
 
   it('should keep a missing paid date null', () => {

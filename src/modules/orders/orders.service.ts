@@ -4,6 +4,7 @@ import {
   Currency,
   type Manager,
   type Order,
+  type OrderChannel,
   OrderType,
   type OrderStatus,
   type Payment,
@@ -20,6 +21,7 @@ import {
   groupNetPaid,
   lockGroup,
   lockOrderByNumber,
+  markManagerActed,
   resolveBaseNumber,
   syncGroupStatus,
 } from './order-ledger';
@@ -30,13 +32,16 @@ import {
   normalizePartNumber,
   partNumber,
 } from './order-number';
-import { type OrderCreated, OrderEvents } from './order.events';
+import { type ManagerChange, type OrderCreated, OrderEvents } from './order.events';
+import { formatKyivDateTime, formatMoneyIn } from '../telegram/core/format';
+import type { ProblemCode } from '../telegram/verification/verification.messages';
 import { UNPAID_STATUSES } from './order-status';
 import {
   OrderCurrencyMismatchError,
   OrderNotFoundError,
   OrderNumberTakenError,
 } from './orders.errors';
+import { channelOf } from './order-channel';
 
 export interface OrderFilter {
   managerId?: number;
@@ -77,6 +82,7 @@ export interface OrderGroupView {
 }
 
 export interface ClosingDetails {
+  channel?: OrderChannel;
   paidAt?: Date;
   ourFop?: string;
   period?: string;
@@ -132,7 +138,13 @@ export class OrdersService {
         }
         const orderNumber = partNumber(baseNumber, nextPartIndex(parts));
         const created = await tx.order.create({
-          data: { ...dto, orderNumber, baseNumber, managerId },
+          data: {
+            ...dto,
+            channel: dto.channel ?? channelOf(dto),
+            orderNumber,
+            baseNumber,
+            managerId,
+          },
         });
         if (parts.length === 0) {
           return created;
@@ -162,6 +174,7 @@ export class OrdersService {
       exchangeRate?: string;
       comment?: string;
       paidAt?: Date;
+      channel?: OrderChannel;
     },
     options?: { notify?: boolean },
   ): Promise<Order[]> {
@@ -190,6 +203,8 @@ export class OrdersService {
                 orderNumber: numbers[index]!,
                 baseNumber,
                 clientName: item.clientName ?? common.clientName,
+                channel:
+                  common.channel ?? channelOf({ clientName: item.clientName ?? common.clientName }),
                 amountDue: item.amountDue,
                 currency: common.currency,
                 exchangeRate: item.exchangeRate ?? common.exchangeRate,
@@ -284,8 +299,15 @@ export class OrdersService {
   }
 
   /** The client paid: stamps the date on every order of `ids`. */
-  async setPaidAt(ids: number[], paidAt: Date): Promise<void> {
+  async setPaidAt(ids: number[], paidAt: Date, by: Initiator | null = null): Promise<void> {
     await this.prisma.order.updateMany({ where: { id: { in: ids } }, data: { paidAt } });
+    await markManagerActed(this.prisma, ids);
+    this.events.emit(OrderEvents.ManagerChanged, {
+      orderIds: ids,
+      codes: ['date', 'time'],
+      changes: [`дата оплати → ${formatKyivDateTime(paidAt)}`],
+      by,
+    } satisfies ManagerChange);
   }
 
   /** The first payment dates the orders: later ones leave it as it is. */
@@ -407,7 +429,10 @@ export class OrdersService {
     const { amountDue } = dto;
     if (amountDue === undefined) {
       try {
-        return await this.prisma.order.update({ where: { orderNumber }, data: dto });
+        const updated = await this.prisma.order.update({ where: { orderNumber }, data: dto });
+        await markManagerActed(this.prisma, [updated.id]);
+        this.reportEdit(updated.id, dto, [], initiator);
+        return updated;
       } catch (error) {
         if (isRecordNotFound(error)) {
           throw new OrderNotFoundError(orderNumber);
@@ -416,12 +441,16 @@ export class OrdersService {
       }
     }
 
-    return this.prisma.$transaction(async (tx) => {
+    let previous: Prisma.Decimal | null = null;
+    let currency: Currency | null = null;
+    const changed = await this.prisma.$transaction(async (tx) => {
       const order = await lockOrderByNumber(tx, orderNumber);
       if (!order) {
         throw new OrderNotFoundError(orderNumber);
       }
       const parts = await lockGroup(tx, order.baseNumber);
+      previous = order.amountDue;
+      currency = order.currency;
 
       const newAmountDue = new Prisma.Decimal(amountDue);
       await tx.orderAmountChange.create({
@@ -446,6 +475,40 @@ export class OrdersService {
       );
       return synced.parts.find((part) => part.id === updated.id) ?? updated;
     });
+    await markManagerActed(this.prisma, [changed.id]);
+    const money = (value: Prisma.Decimal) =>
+      currency ? formatMoneyIn(value, currency) : value.toFixed(2);
+    this.reportEdit(
+      changed.id,
+      dto,
+      previous
+        ? [`сума замовлення ${money(previous)} → ${money(new Prisma.Decimal(amountDue))}`]
+        : [],
+      initiator,
+    );
+    return changed;
+  }
+
+  private reportEdit(orderId: number, dto: UpdateOrderDto, sum: string[], by: Initiator): void {
+    const codes: ProblemCode[] = [
+      ...(dto.amountDue !== undefined ? (['sum'] as const) : []),
+      ...(dto.comment !== undefined ? (['payee', 'cash', 'requisites'] as const) : []),
+      ...(dto.sheetUrl !== undefined ? (['sheet'] as const) : []),
+      ...(dto.period !== undefined ? (['period'] as const) : []),
+    ];
+    const changes = [
+      ...sum,
+      ...(dto.clientName !== undefined ? [`клієнт: ${dto.clientName}`] : []),
+      ...(dto.comment !== undefined ? [`коментар: «${dto.comment}»`] : []),
+      ...(dto.sheetUrl !== undefined ? [`таблиця: ${dto.sheetUrl}`] : []),
+      ...(dto.period !== undefined ? [`період: ${dto.period}`] : []),
+    ];
+    this.events.emit(OrderEvents.ManagerChanged, {
+      orderIds: [orderId],
+      codes,
+      changes,
+      by,
+    } satisfies ManagerChange);
   }
 
   private async loadGroups(baseNumbers: string[]): Promise<Map<string, LoadedGroup>> {

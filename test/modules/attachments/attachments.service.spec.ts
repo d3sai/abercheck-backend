@@ -17,11 +17,13 @@ describe('AttachmentsService.saveFromTelegram', () => {
   const prisma = {
     orderAttachment: { create: jest.fn() },
     order: { findUnique: jest.fn() },
+    $executeRaw: jest.fn(),
   };
   const bot = {
     telegram: { sendDocument: jest.fn(), sendPhoto: jest.fn(), sendMediaGroup: jest.fn() },
   };
   const config = { get: jest.fn().mockReturnValue(ADMIN_CHAT_ID) };
+  const events = { emit: jest.fn() };
   let service: AttachmentsService;
 
   const order = {
@@ -48,13 +50,39 @@ describe('AttachmentsService.saveFromTelegram', () => {
   beforeEach(() => {
     config.get.mockReturnValue(ADMIN_CHAT_ID);
     prisma.order.findUnique.mockResolvedValue(null);
-    service = new AttachmentsService(prisma as never, bot as never, config as never);
+    service = new AttachmentsService(
+      prisma as never,
+      bot as never,
+      config as never,
+      events as never,
+    );
     prisma.orderAttachment.create.mockImplementation(({ data }: { data: object }) =>
       Promise.resolve({ id: Math.random(), ...data }),
     );
   });
 
   afterEach(() => jest.resetAllMocks());
+
+  it('should report a receipt as a fix of the receipt reasons', async () => {
+    bot.telegram.sendDocument.mockResolvedValue({ document: { file_id: 'a' }, message_id: 10 });
+
+    await service.saveFromTelegram(order, [file('a')], uploader, false);
+
+    expect(events.emit).toHaveBeenCalledWith('order.manager-changed', {
+      orderIds: [1],
+      codes: ['receipt', 'processing'],
+      changes: ['додано файли: a.png'],
+      by: uploader,
+    });
+  });
+
+  it('should stamp the order as fixed when a receipt is added', async () => {
+    bot.telegram.sendDocument.mockResolvedValue({ document: { file_id: 'a' }, message_id: 10 });
+
+    await service.saveFromTelegram(order, [file('a')], uploader, false);
+
+    expect(prisma.$executeRaw.mock.calls.map((call: unknown[]) => call.slice(2))).toEqual([[[1]]]);
+  });
 
   it('should send a single file as one document message', async () => {
     bot.telegram.sendDocument.mockResolvedValue({ document: { file_id: 'f1' }, message_id: 10 });
@@ -242,6 +270,7 @@ describe('AttachmentsService.saveFromTelegram', () => {
 describe('AttachmentsService.discardMessage', () => {
   const ADMIN_CHAT_ID = -1001234567890;
   const bot = { telegram: { deleteMessage: jest.fn() } };
+  const events = { emit: jest.fn() };
   const config = { get: jest.fn().mockReturnValue(ADMIN_CHAT_ID) };
   const attachment = (keepMessageOnDelete: boolean) =>
     ({ id: 3, telegramMessageId: 77, keepMessageOnDelete }) as never;
@@ -249,7 +278,7 @@ describe('AttachmentsService.discardMessage', () => {
 
   beforeEach(() => {
     config.get.mockReturnValue(ADMIN_CHAT_ID);
-    service = new AttachmentsService({} as never, bot as never, config as never);
+    service = new AttachmentsService({} as never, bot as never, config as never, events as never);
   });
 
   afterEach(() => jest.resetAllMocks());

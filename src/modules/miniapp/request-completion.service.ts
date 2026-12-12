@@ -8,6 +8,7 @@ import {
   type Manager,
   type Order,
   type OrderRequisite,
+  OrderChannel,
   OrderType,
   Prisma,
 } from '../../generated/prisma/client';
@@ -273,7 +274,7 @@ export class RequestCompletionService {
     } catch (error) {
       throw financeError(error);
     }
-    await this.orders.setPaidAt(card.orderIds, paidAt);
+    await this.orders.setPaidAt(card.orderIds, paidAt, initiatorOf(manager));
     await this.requisites.fillPaidAt(card.orderIds, paidAt);
     await this.safely(requestId, 'manager card', async () => {
       if (card.managerMessageId === null) return;
@@ -400,6 +401,7 @@ export class RequestCompletionService {
     }
     await this.requisites.setPaidAt(
       changes.map(({ requisite, paidAt }) => ({ id: requisite.id, paidAt })),
+      initiatorOf(manager),
     );
 
     // the payments are stored: the report may not fail the answer
@@ -425,6 +427,60 @@ export class RequestCompletionService {
       );
     });
     return { changed: changes.length };
+  }
+
+  async editPaymentAmounts(
+    manager: Manager,
+    requestId: string,
+    rows: { id: number; amount: string }[],
+  ): Promise<{ paid: string; due: string }> {
+    const card = await this.cards.byRequestId(requestId);
+    if (card?.managerId !== manager.id) throw notFound();
+    if (!card.completedAt) {
+      throw apiError(HttpStatus.CONFLICT, 'not-completed', 'Запит ще не оформлено');
+    }
+    const own = new Map(
+      (await this.requisites.forOrders(card.orderIds)).map((requisite) => [
+        requisite.id,
+        requisite,
+      ]),
+    );
+    const changes = rows.filter((row) => {
+      const requisite = own.get(row.id);
+      if (!requisite) {
+        throw apiError(
+          HttpStatus.BAD_REQUEST,
+          'invalid-request',
+          'Платіж не належить цьому запиту.',
+        );
+      }
+      return !requisite.amount.equals(new Prisma.Decimal(row.amount));
+    });
+    if (changes.length === 0) {
+      throw apiError(HttpStatus.BAD_REQUEST, 'invalid-request', 'Ви нічого не змінили.');
+    }
+    await this.requisites.setAmounts(changes, initiatorOf(manager));
+    return this.syncClosing(card);
+  }
+
+  async syncClosing(stale: FinanceRequestCard): Promise<{ paid: string; due: string }> {
+    const { requestId } = stale;
+    const card = (await this.cards.byRequestId(requestId)) ?? stale;
+    const { paid, due } = await this.requisites.progress(card.orderIds);
+    const reached = coversDue(paid, due);
+    let closed = card.closedAt != null;
+    // the change is stored: nothing below may fail the answer
+    await this.safely(requestId, 'closing sync', async () => {
+      const { request: view } = await this.finance.get(requestId);
+      if (paysAfterConfirm(view.kind)) {
+        if (reached) await this.cards.claimClosing(requestId, new Date());
+        else if (closed) await this.cards.releaseClosing(requestId);
+        closed = reached;
+      }
+      const orderNumbers = await this.orders.numbersByIds(card.orderIds);
+      await this.markCompleted(card, view, orderNumbers, null, closed, { paid, due });
+    });
+    return { paid: paid.toFixed(2), due: due.toFixed(2) };
   }
 
   recorded(orderIds: number[]): Promise<OrderRequisite[]> {
@@ -660,6 +716,7 @@ export class RequestCompletionService {
       comment: view.comment ?? undefined,
       // the client may not have paid yet: no date until «➕ Додати оплату»
       paidAt: earliest(payments) ?? undefined,
+      ...(view.kind === 'foreign_fop' && { channel: OrderChannel.FOREIGN_FOP }),
     };
     const orders =
       items.length === 1

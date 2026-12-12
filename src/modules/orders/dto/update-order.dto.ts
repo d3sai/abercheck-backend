@@ -1,4 +1,4 @@
-import { IsNotEmpty, IsOptional, IsString, Matches, MaxLength } from 'class-validator';
+import { IsNotEmpty, IsOptional, IsString, IsUrl, Matches, MaxLength } from 'class-validator';
 import { MONEY_PATTERN } from '../../../common/money';
 import { Trim } from '../../../common/trim.decorator';
 
@@ -19,4 +19,16 @@ export class UpdateOrderDto {
   @IsString()
   @MaxLength(2000)
   comment?: string;
+
+  @Trim()
+  @IsOptional()
+  @IsUrl({ require_protocol: true })
+  @MaxLength(500)
+  sheetUrl?: string;
+
+  @Trim()
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  period?: string;
 }

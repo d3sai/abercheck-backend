@@ -16,6 +16,8 @@ import { cashPreview } from '../telegram/order-draft/cash.messages';
 import { foreignCreatedReply, foreignPreview } from '../telegram/order-draft/foreign.messages';
 import { kitPreview } from '../telegram/order-draft/kit.messages';
 import { type OrderPlan, type PaidMiniappRequestDto, toPaidAt } from './miniapp.dto';
+import { FopPaymentService } from './fop-payment.service';
+import { initiatorOf } from '../cabinet/cabinet-access';
 import { notFound } from './miniapp.errors';
 
 export interface DirectOrdersResult {
@@ -47,6 +49,7 @@ export class DirectOrdersService {
     private readonly foreign: ForeignDraftService,
     private readonly orders: OrdersService,
     private readonly sender: TelegramSender,
+    private readonly fopPayments: FopPaymentService,
   ) {}
 
   /** The manager's own order; another manager's looks exactly like a missing one. */
@@ -75,7 +78,7 @@ export class DirectOrdersService {
   ): Promise<{ paidAt: string }> {
     const order = await this.ownOrder(manager, orderNumber);
     const paidAt = toPaidAt(body);
-    await this.orders.setPaidAt([order.id], paidAt);
+    await this.orders.setPaidAt([order.id], paidAt, initiatorOf(manager));
     return { paidAt: paidAt.toISOString() };
   }
 
@@ -90,6 +93,8 @@ export class DirectOrdersService {
       }
       case 'foreign':
         return foreignPreview(order.plan, await this.foreign.exists(order.plan), 0);
+      case 'fop_payment':
+        return await this.fopPayments.preview(order.plan);
     }
   }
 
@@ -107,6 +112,8 @@ export class DirectOrdersService {
           return await this.createCash(manager, order.plan, files);
         case 'foreign':
           return await this.createForeign(manager, order.plan, files);
+        case 'fop_payment':
+          return await this.fopPayments.create(manager, order.plan, files);
       }
     } catch (error) {
       if (error instanceof OrderNumberTakenError) {

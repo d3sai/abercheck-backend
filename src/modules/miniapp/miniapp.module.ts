@@ -6,9 +6,11 @@ import { OrdersModule } from '../orders/orders.module';
 import { RequisitesModule } from '../requisites/requisites.module';
 import { TelegramModule } from '../telegram/telegram.module';
 import { DirectOrdersService } from './direct-orders.service';
+import { FopPaymentService } from './fop-payment.service';
 import { MiniappAuthGuard } from './miniapp-auth.guard';
 import { MiniappController } from './miniapp.controller';
 import { MiniappUpdate } from './miniapp.update';
+import { OrderFixService } from './order-fix.service';
 import { PendingOrdersService } from './pending-orders.service';
 import { RequestCompletionService } from './request-completion.service';
 
@@ -29,7 +31,9 @@ import { RequestCompletionService } from './request-completion.service';
     MiniappAuthGuard,
     RequestCompletionService,
     DirectOrdersService,
+    FopPaymentService,
     PendingOrdersService,
+    OrderFixService,
     MiniappUpdate,
   ],
 })

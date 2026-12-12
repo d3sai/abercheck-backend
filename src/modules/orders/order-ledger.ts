@@ -1,6 +1,7 @@
 import { type Order, OrderStatus, Prisma } from '../../generated/prisma/client';
 import { type GroupSummary, summarizeGroup } from './order-group';
 import { normalizeBaseNumber, normalizePartNumber } from './order-number';
+import { Logger } from '@nestjs/common';
 
 export async function lockOrderByNumber(
   tx: Prisma.TransactionClient,
@@ -69,4 +70,20 @@ export async function syncGroupStatus(
     );
   }
   return { parts: synced, summary };
+}
+
+const logger = new Logger('OrderLedger');
+
+// after the caller's write: a failed stamp must not turn a saved change into an error the user retries
+export async function markManagerActed(
+  db: Pick<Prisma.TransactionClient, '$executeRaw'>,
+  orderIds: number[],
+  at: Date = new Date(),
+): Promise<void> {
+  if (orderIds.length === 0) return;
+  try {
+    await db.$executeRaw`UPDATE orders SET manager_acted_at = ${at} WHERE problem IS NULL AND base_number IN (SELECT base_number FROM orders WHERE id = ANY(${orderIds}::int[]))`;
+  } catch (error) {
+    logger.error(`Failed to stamp manager action on orders ${orderIds.join(', ')}`, error);
+  }
 }

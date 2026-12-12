@@ -8,6 +8,7 @@ import {
   type TelegramFileRef,
 } from '../../../src/modules/attachments/attachments.service';
 import { DirectOrdersService } from '../../../src/modules/miniapp/direct-orders.service';
+import { FopPaymentService } from '../../../src/modules/miniapp/fop-payment.service';
 import { type OrderPlan } from '../../../src/modules/miniapp/miniapp.dto';
 import { OrderNumberTakenError } from '../../../src/modules/orders/orders.errors';
 import { OrdersService } from '../../../src/modules/orders/orders.service';
@@ -102,6 +103,7 @@ const failure = async (promise: Promise<unknown>) => {
 };
 
 describe('DirectOrdersService', () => {
+  const fopPayments = { preview: jest.fn(), create: jest.fn() };
   const orders = { findWithBalance: jest.fn(), createGroup: jest.fn(), setPaidAt: jest.fn() };
   const payments = { findByExternalId: jest.fn(), ingest: jest.fn() };
   const attachments = { saveFromTelegram: jest.fn() };
@@ -116,6 +118,7 @@ describe('DirectOrdersService', () => {
   beforeEach(async () => {
     const moduleRef = await Test.createTestingModule({
       providers: [
+        { provide: FopPaymentService, useValue: fopPayments },
         DirectOrdersService,
         KitDraftService,
         KitDraftStore,
@@ -142,6 +145,36 @@ describe('DirectOrdersService', () => {
   });
 
   afterEach(() => jest.resetAllMocks());
+
+  describe('fop_payment', () => {
+    const fopPayment: OrderPlan = {
+      kind: 'fop_payment',
+      plan: {
+        number: '0000-078381',
+        amount: dec('2000'),
+        fop: 'ФОП Гук В.С',
+        officialDocs: true,
+        paidAt,
+        comment: null,
+        warnings: [],
+      },
+    };
+
+    it('should hand the card and the order to the fop payment service', async () => {
+      const files: TelegramFileRef[] = [
+        { fileId: 'f1', filename: 'r.pdf', mimeType: 'application/pdf', size: 1, kind: 'document' },
+      ];
+      fopPayments.preview.mockResolvedValue({ html: 'card' });
+      fopPayments.create.mockResolvedValue({ orderNumbers: ['0000-078381'], skipped: [] });
+
+      await expect(service.preview(fopPayment)).resolves.toEqual({ html: 'card' });
+      await expect(service.create(manager, fopPayment, files)).resolves.toEqual({
+        orderNumbers: ['0000-078381'],
+        skipped: [],
+      });
+      expect(fopPayments.create).toHaveBeenCalledWith(manager, fopPayment.plan, files);
+    });
+  });
 
   describe('kit', () => {
     it('should create the new numbers, skip the existing ones and tell the admins', async () => {
@@ -467,7 +500,10 @@ describe('DirectOrdersService', () => {
         time: '14:30',
       });
 
-      expect(orders.setPaidAt).toHaveBeenCalledWith([5], new Date('2026-01-15T12:30:00.000Z'));
+      expect(orders.setPaidAt).toHaveBeenCalledWith([5], new Date('2026-01-15T12:30:00.000Z'), {
+        telegramId: 5000000000n,
+        name: 'Христина',
+      });
       expect(result).toEqual({ paidAt: '2026-01-15T12:30:00.000Z' });
     });
 

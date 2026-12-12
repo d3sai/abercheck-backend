@@ -4,6 +4,7 @@ import {
   type Order,
   OrderType,
   Prisma,
+  OrderChannel,
 } from '../../../../src/generated/prisma/client';
 import { adminOrderCreatedMessage } from '../../../../src/modules/telegram/notifications/order-templates';
 
@@ -31,6 +32,9 @@ const order = (overrides: Partial<Order> = {}): Order => ({
   problemByName: null,
   verifyMessageId: null,
   orderType: OrderType.REGULAR,
+  channel: OrderChannel.OUR_ACCOUNT,
+  managerActedAt: null,
+  problemMessageId: null,
   status: 'AWAITING_PAYMENT',
   managerId: 7,
   createdAt: new Date('2026-09-12T09:57:00Z'),
@@ -49,6 +53,7 @@ const manager: Manager = {
   passwordHash: null,
   sessionVersion: 0,
   keyboardVersion: 0,
+  rozetka: false,
   createdAt: new Date(),
 };
 

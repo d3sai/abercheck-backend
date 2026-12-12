@@ -17,6 +17,7 @@ import {
 import { type ForeignPlan, parseForeign } from './foreign.parser';
 import { PendingFilesStore } from './pending-files.store';
 import { requisitesErrors } from './requisites.messages';
+import { FOREIGN_LABEL } from '../../orders/order-channel';
 
 export interface ForeignDraft {
   plan: ForeignPlan;
@@ -30,8 +31,6 @@ export class ForeignDraftStore extends DraftModeStore<ForeignDraft> {}
 const FOREIGN_DRAFT_TTL_MS = 10 * 60_000;
 
 const FOREIGN_MODE_TTL_MS = 30 * 60_000;
-
-const FOREIGN_LABEL = 'Оплата закордонного замовлення';
 
 @Injectable()
 export class ForeignDraftService {

@@ -1,3 +1,4 @@
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Global, Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
@@ -22,8 +23,9 @@ import { TelegramModule } from '../../../src/modules/telegram/telegram.module';
   providers: [
     { provide: PrismaService, useValue: {} },
     { provide: ConfigService, useValue: { get: jest.fn() } },
+    { provide: EventEmitter2, useValue: { emit: jest.fn() } },
   ],
-  exports: [PrismaService, ConfigService],
+  exports: [PrismaService, ConfigService, EventEmitter2],
 })
 class GlobalStubs {}
 

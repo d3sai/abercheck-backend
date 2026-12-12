@@ -46,6 +46,7 @@ import {
 import { DomainErrorFilter } from './domain-error.filter';
 import { CabinetCreateOrderDto, RefundDto } from '../dto/cabinet-body.dto';
 import { OrdersQueryDto, paging } from '../dto/cabinet-query.dto';
+import { attachmentHeaders } from './attachment-headers';
 
 @Controller('cabinet/orders')
 @UseGuards(SessionGuard)
@@ -168,17 +169,13 @@ export class CabinetOrdersController {
     @CurrentManager() me: Manager,
     @Param('orderNumber') orderNumber: string,
     @Param('id', ParseIntPipe) id: number,
+    @Query('inline') inline: string | undefined,
     @Res({ passthrough: true }) res: Response,
   ): Promise<StreamableFile> {
     const { order } = await this.ledger(me, orderNumber);
     const attachment = await this.attachments.find(order.id, id);
     const content = await this.attachments.readFile(attachment);
-    res.set({
-      'Content-Type': attachment.mimeType,
-      'Content-Disposition': contentDisposition(
-        withExtension(attachment.filename, attachment.mimeType),
-      ),
-    });
+    res.set(attachmentHeaders(attachment.filename, attachment.mimeType, inline === '1'));
     return new StreamableFile(content);
   }
 
@@ -212,22 +209,4 @@ export class CabinetOrdersController {
     }
     return owner.id;
   }
-}
-
-const EXTENSION_BY_MIME: Record<string, string> = {
-  'image/jpeg': 'jpg',
-  'image/png': 'png',
-  'image/webp': 'webp',
-  'image/gif': 'gif',
-  'application/pdf': 'pdf',
-};
-
-function withExtension(filename: string, mimeType: string): string {
-  const extension = EXTENSION_BY_MIME[mimeType];
-  return extension && !/\.[A-Za-z0-9]{1,5}$/.test(filename) ? `${filename}.${extension}` : filename;
-}
-
-function contentDisposition(filename: string): string {
-  const ascii = filename.replace(/[^\x20-\x7E]/g, '_').replace(/["\\]/g, '_');
-  return `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(filename)}`;
 }

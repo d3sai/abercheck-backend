@@ -8,7 +8,7 @@ const d = (value: string) => new Prisma.Decimal(value);
 
 describe('StatsService', () => {
   const order = { groupBy: jest.fn(), aggregate: jest.fn() };
-  const payment = { aggregate: jest.fn(), findMany: jest.fn() };
+  const payment = { aggregate: jest.fn(), findMany: jest.fn(), count: jest.fn() };
   const refund = { aggregate: jest.fn() };
   let service: StatsService;
 
@@ -37,6 +37,20 @@ describe('StatsService', () => {
         ),
       );
       refund.aggregate.mockResolvedValue({ _sum: { amount: d('500') } });
+      payment.count.mockResolvedValue(0);
+    });
+
+    it('should count unknown payments in every currency, as the review queue lists them', async () => {
+      payment.count.mockResolvedValue(1);
+
+      const snapshot = await service.snapshot();
+
+      expect(snapshot.unmatched.count).toBe(5);
+      expect(snapshot.unmatched.amount.toFixed(2)).toBe('2500.50');
+      expect(snapshot.unmatched.inOtherCurrency).toBe(1);
+      expect(payment.count).toHaveBeenCalledWith({
+        where: { orderId: null, dismissedAt: null, currency: { not: 'UAH' } },
+      });
     });
 
     it('should count orders by status and sum what unpaid orders still owe', async () => {
@@ -54,6 +68,14 @@ describe('StatsService', () => {
       expect(snapshot.outstanding.amount.toFixed(2)).toBe('7500.00');
       expect(snapshot.unmatched.count).toBe(4);
       expect(snapshot.unmatched.amount.toFixed(2)).toBe('2500.50');
+    });
+
+    it('should leave payments set aside as not ours out of the unknown total', async () => {
+      await service.snapshot();
+
+      expect(payment.aggregate).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { orderId: null, dismissedAt: null, currency: 'UAH' } }),
+      );
     });
 
     it('should count only the orders of the given manager', async () => {
@@ -99,6 +121,22 @@ describe('StatsService', () => {
       ]);
       refund.aggregate.mockResolvedValue({ _count: 1, _sum: { amount: d('10') } });
       order.aggregate.mockResolvedValue({ _count: 3, _sum: { amountDue: d('900') } });
+    });
+
+    it('should keep a payment set aside as not ours out of the unknown bucket', async () => {
+      payment.findMany.mockResolvedValue([
+        {
+          amount: d('20'),
+          paidAt: new Date('2026-09-11T10:00:00Z'),
+          order: null,
+          dismissedAt: new Date(),
+        },
+      ]);
+
+      const stats = await service.period(range);
+
+      expect(stats.payments.count).toBe(1);
+      expect(stats.byBucket.UNMATCHED).toBe(0);
     });
 
     it('should total the payments of the period by status, Kyiv day and manager', async () => {

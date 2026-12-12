@@ -2,6 +2,7 @@ import { Prisma } from '../../generated/prisma/client';
 import type { CashPlan } from '../telegram/order-draft/cash.parser';
 import type { ForeignPlan } from '../telegram/order-draft/foreign.parser';
 import type { KitPlan } from '../telegram/order-draft/kit.parser';
+import type { FopPaymentPlan } from './fop-payment.service';
 import type { OrderPlan } from './miniapp.dto';
 
 /** The plan as a JSON column: Decimal becomes a string and Date an ISO string on the way through JSON. */
@@ -58,6 +59,15 @@ export function fromStoredPlan(value: unknown): OrderPlan | null {
             amount: decimal(plan.amount),
             paidAt: date(plan.paidAt),
           } as ForeignPlan,
+        };
+      case 'fop_payment':
+        return {
+          kind,
+          plan: {
+            ...(plan as object),
+            amount: decimal(plan.amount),
+            paidAt: date(plan.paidAt),
+          } as FopPaymentPlan,
         };
       default:
         return null;

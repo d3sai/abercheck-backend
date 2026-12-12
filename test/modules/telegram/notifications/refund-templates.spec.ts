@@ -6,6 +6,7 @@ import {
   Prisma,
   type Refund,
   RefundType,
+  OrderChannel,
 } from '../../../../src/generated/prisma/client';
 import {
   managerCancelMessage,
@@ -36,6 +37,9 @@ const order = (overrides: Partial<Order> = {}): Order => ({
   problemByName: null,
   verifyMessageId: null,
   orderType: OrderType.REGULAR,
+  channel: OrderChannel.OUR_ACCOUNT,
+  managerActedAt: null,
+  problemMessageId: null,
   status: OrderStatus.PARTIALLY_PAID,
   managerId: 7,
   createdAt: new Date(),

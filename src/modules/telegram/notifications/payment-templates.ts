@@ -4,6 +4,7 @@ import {
   type Order,
   OrderStatus,
   type Payment,
+  type PaymentHoldReason,
   Prisma,
 } from '../../../generated/prisma/client';
 import {
@@ -102,18 +103,28 @@ export function adminPaymentMessage(notice: PaymentNotice, manager: Manager): st
   return `${managerPaymentMessage(notice)}\nМенеджер: ${escapeHtml(manager.name)}`;
 }
 
+const HOLD_NOTES: Record<PaymentHoldReason, string> = {
+  ORDER_CLOSED: 'замовлення вже оплачене або скасоване — перевірте',
+  DATE_IN_PURPOSE: 'схоже на дату з призначення — перевірте',
+};
+
+const heldBecause = (payment: Payment): string =>
+  payment.holdReason ? HOLD_NOTES[payment.holdReason] : 'не знайдено';
+
 export function unknownPaymentMessage(payment: Payment): string {
   return [
-    '⚠️ <b>Невідомий платіж</b>',
+    payment.holdReason ? '⚠️ <b>Платіж під питанням</b>' : '⚠️ <b>Невідомий платіж</b>',
     `Сума: ${money(payment.amount, payment.currency)}`,
     `Платник: ${escapeHtml(payment.payerName ?? '—')}`,
     `Отримувач: ${recipient(payment)}`,
     `Дата: ${formatKyivDate(payment.paidAt)}`,
     `Призначення: ${payment.purposeText?.trim() ? escapeHtml(payment.purposeText) : '—'}`,
     ...(payment.reportedOrderNumber
-      ? [`Вказаний номер: ${escapeHtml(payment.reportedOrderNumber)} (не знайдено)`]
+      ? [`Вказаний номер: ${escapeHtml(payment.reportedOrderNumber)} (${heldBecause(payment)})`]
       : []),
     '',
-    `🔎 Не вдалося автоматично визначити замовлення. Платіж #${payment.id}.`,
+    payment.holdReason
+      ? `🔎 Автоматично не прикріплено, перевірте. Платіж #${payment.id}.`
+      : `🔎 Не вдалося автоматично визначити замовлення. Платіж #${payment.id}.`,
   ].join('\n');
 }

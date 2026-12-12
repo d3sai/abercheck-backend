@@ -12,6 +12,7 @@ import { adminKitMessage, kitCreatedReply, kitHint, kitPreview } from './kit.mes
 import { type KitPlan, parseKit } from './kit.parser';
 import { PendingFilesStore } from './pending-files.store';
 import { requisitesErrors } from './requisites.messages';
+import { KIT_LABEL } from '../../orders/order-channel';
 
 export interface KitDraft {
   plan: KitPlan;
@@ -25,8 +26,6 @@ export class KitDraftStore extends DraftModeStore<KitDraft> {}
 const KIT_DRAFT_TTL_MS = 10 * 60_000;
 
 const KIT_MODE_TTL_MS = 30 * 60_000;
-
-const KIT_LABEL = 'Оплата на Кит';
 
 @Injectable()
 export class KitDraftService {
